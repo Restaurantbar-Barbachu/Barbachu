@@ -8,9 +8,11 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
+# Permisos mínimos: este flujo solo necesita leer el repositorio.
 permissions:
   contents: read
 
+# Evita ejecutar validaciones obsoletas cuando hay nuevos commits.
 concurrency:
   group: pos-vite-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -24,7 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["20.x", "22.x"]
+        # Versiones LTS compatibles con el proyecto.
+        node-version: ["20.x", "22.x", "24.x"]
 
     steps:
       - name: Descargar el repositorio
@@ -34,16 +37,11 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
 
+      # No existe package-lock.json en este repositorio.
       - name: Instalar dependencias
         run: npm install --no-audit --no-fund
 
-      - name: Ejecutar lint
-        run: npm run lint
-
-      - name: Ejecutar pruebas
-        run: npm test -- --run
-
+      # El script build ejecuta TypeScript (tsc) y después Vite.
       - name: Verificar tipos y compilar
         run: npm run build

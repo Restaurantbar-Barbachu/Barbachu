@@ -2,43 +2,33 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { RESTAURANT_MENU_SECTIONS } from '../data/restaurantMenu';
-import { SOFT_PRODUCTS } from '../data/softRestaurantCatalog';
-import { MenuItemData, MenuSectionData, SoftProduct } from '../types';
+import { MenuItemData, SoftProduct } from '../types';
 import { BarbachuLogo } from './BarbachuLogo';
 import { subscribePublicMenuProducts } from '../lib/firestoreSync';
 import { PWAInstallButton } from './PwaControls';
+import {
+  buildSyncedMenuSections,
+  buildWhatsAppOrderUrl,
+  extractLiveNuevosItems,
+  MENU_BASE_CHIPS,
+} from '../utils/menuSync';
 
 interface MenuViewProps {
   onSwitchToPos?: () => void;
 }
 
-const BASE_CHIPS = [
-  { id: 'espec', label: 'Especialidades' },
-  { id: 'sec-platillos', label: 'Platillos' },
-  { id: 'sec-hambur', label: 'Hamburguesas' },
-  { id: 'sec-extras', label: 'Extras' },
-  { id: 'sec-botana', label: 'Botana' },
-  { id: 'sec-cecina', label: 'Cecina' },
-  { id: 'sec-mich', label: 'Micheladas' },
-  { id: 'sec-cerveza', label: 'Cerveza' },
-  { id: 'sec-na', label: 'Sin alcohol' },
-];
+const NUEVOS_CACHE_KEY = 'barbachu_menu_nuevos_cache_v1';
 
-const DEFAULT_PRODUCT_KEYS = new Set(SOFT_PRODUCTS.map((p) => p.key));
-
-function normalizeLabel(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-}
-
-const KNOWN_CATALOG_NORMS = new Set(SOFT_PRODUCTS.map((p) => normalizeLabel(p.name)));
-
-function formatMenuPrice(priceCents: number): string {
-  const pesos = priceCents / 100;
-  return Number.isInteger(pesos) ? `$${pesos}` : `$${pesos.toFixed(2)}`;
+function loadCachedNuevos(): MenuItemData[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(NUEVOS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
@@ -46,103 +36,64 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   const [activeChip, setActiveChip] = useState<string>('espec');
   const [isBarStuck, setIsBarStuck] = useState<boolean>(false);
   const [liveProducts, setLiveProducts] = useState<SoftProduct[]>([]);
+  const [cachedNuevos, setCachedNuevos] = useState<MenuItemData[]>(() => loadCachedNuevos());
+  const headerRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const unsub = subscribePublicMenuProducts((products) => {
       setLiveProducts(products);
+      const nextNuevos = extractLiveNuevosItems(products);
+      setCachedNuevos(nextNuevos);
+      try {
+        if (nextNuevos.length > 0) {
+          window.localStorage.setItem(NUEVOS_CACHE_KEY, JSON.stringify(nextNuevos));
+        } else {
+          window.localStorage.removeItem(NUEVOS_CACHE_KEY);
+        }
+      } catch {
+        // Ignore storage quota errors
+      }
     });
     return unsub;
   }, []);
 
-  const menuSections = useMemo(() => {
-    if (liveProducts.length === 0) {
-      return RESTAURANT_MENU_SECTIONS;
-    }
-
-    const byNormName = new Map<string, SoftProduct>();
-    for (const prod of liveProducts) {
-      byNormName.set(normalizeLabel(prod.name), prod);
-    }
-
-    const mapItem = (item: MenuItemData): MenuItemData | null => {
-      const candidates = [
-        normalizeLabel(item.name),
-        normalizeLabel(`${item.group} ${item.name}`),
-      ];
-      for (const candidate of candidates) {
-        const match = byNormName.get(candidate);
-        if (match) {
-          return {
-            ...item,
-            price: match.priceCents > 0 ? formatMenuPrice(match.priceCents) : item.price,
-            priceCents: match.priceCents > 0 ? match.priceCents : item.priceCents,
-          };
-        }
-      }
-      if (candidates.some((candidate) => KNOWN_CATALOG_NORMS.has(candidate))) {
-        return null;
-      }
-      return item;
-    };
-
-    const updatedSections: MenuSectionData[] = RESTAURANT_MENU_SECTIONS.map((sec) => {
-      const items = sec.items.map(mapItem).filter((x): x is MenuItemData => x !== null);
-      const subcategories = sec.subcategories
-        ?.map((sub) => ({
-          ...sub,
-          items: sub.items.map(mapItem).filter((x): x is MenuItemData => x !== null),
-        }))
-        .filter((sub) => sub.items.length > 0);
-      return {
-        ...sec,
-        items,
-        subcategories,
-      };
-    }).filter((sec) => sec.items.length > 0 || (sec.subcategories?.length ?? 0) > 0);
-
-    const customProducts = liveProducts.filter(
-      (p) => p.saleEnabled && p.category !== 'MODIFICADORES' && !DEFAULT_PRODUCT_KEYS.has(p.key)
-    );
-
-    if (customProducts.length > 0) {
-      updatedSections.push({
-        id: 'sec-nuevos',
-        title: 'Nuevos en Carta',
-        part: 'Especiales del Día',
-        items: customProducts.map((p) => ({
-          id: `live-${p.key}`,
-          name: p.name,
-          price: formatMenuPrice(p.priceCents),
-          priceCents: p.priceCents,
-          group: p.category || 'Especiales',
-          sub: p.category,
-        })),
-      });
-    }
-
-    return updatedSections;
-  }, [liveProducts]);
+  const menuSections = useMemo(
+    () => buildSyncedMenuSections(RESTAURANT_MENU_SECTIONS, liveProducts, cachedNuevos),
+    [liveProducts, cachedNuevos]
+  );
 
   const chips = useMemo(() => {
-    const visible = BASE_CHIPS.filter((c) => menuSections.some((sec) => sec.id === c.id));
-    if (menuSections.some((sec) => sec.id === 'sec-nuevos')) {
-      visible.push({ id: 'sec-nuevos', label: 'Nuevos' });
-    }
-    return visible.length > 0 ? visible : BASE_CHIPS;
+    const visible = MENU_BASE_CHIPS.filter((c) => menuSections.some((sec) => sec.id === c.id));
+    return visible.length > 0 ? visible : MENU_BASE_CHIPS;
   }, [menuSections]);
+
+  const getStickyHeaderOffset = () => {
+    const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 58;
+    const navHeight = navRef.current?.getBoundingClientRect().height ?? 58;
+    return Math.ceil(headerHeight + navHeight + 16);
+  };
 
   // Update active section chip on scroll & detect sticky bar
   useEffect(() => {
     const handleScroll = () => {
       setIsBarStuck(window.scrollY > 180);
 
+      const atBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+      if (atBottom && chips.length > 0) {
+        setActiveChip(chips[chips.length - 1].id);
+        return;
+      }
+
+      const threshold = getStickyHeaderOffset() + 24;
       let currentId = chips[0]?.id || 'espec';
       for (const chip of chips) {
         const el = document.getElementById(chip.id);
         if (el) {
           const rect = el.getBoundingClientRect();
-          if (rect.top <= 165) {
+          if (rect.top <= threshold) {
             currentId = chip.id;
           }
         }
@@ -156,29 +107,31 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
   const handleScrollToSection = (id: string) => {
     setActiveChip(id);
+    const chipEl = document.getElementById(`chip-${id}`);
+    const navEl = navRef.current;
+    if (chipEl && navEl) {
+      const targetLeft =
+        chipEl.offsetLeft - navEl.clientWidth / 2 + chipEl.clientWidth / 2;
+      navEl.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+    }
+
     const el = document.getElementById(id);
     if (el) {
-      const yOffset = -124;
+      const yOffset = -getStickyHeaderOffset();
       const y = el.getBoundingClientRect().top + window.scrollY + yOffset;
-      window.scrollTo({ top: y, behavior: 'smooth' });
+      window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
     }
   };
 
-  const getWhatsAppUrl = (item?: MenuItemData) => {
-    const msg = item
-      ? `Hola, quiero pedir: ${item.name} (${item.price})`
-      : 'Hola, quiero hacer un pedido';
-    const staticWa = String(import.meta.env.VITE_WA_NUMBER || '').replace(/\D/g, '');
-    if (staticWa.length >= 10) {
-      return `https://wa.me/${staticWa}?text=${encodeURIComponent(msg)}`;
-    }
-    return `/api/pedir?t=${encodeURIComponent(msg)}`;
-  };
+  const getWhatsAppUrl = (item?: MenuItemData) => buildWhatsAppOrderUrl(item);
 
   return (
     <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] selection:bg-[#c8a84b] selection:text-[#0a0a0b] pb-24">
       {/* Top Banner & Quick Switcher */}
-      <header className="min-h-[58px] bg-[#161618]/85 backdrop-blur-2xl backdrop-saturate-[180%] border-b border-white/[0.08] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs sticky top-0 z-40">
+      <header
+        ref={headerRef}
+        className="min-h-[58px] bg-[#161618]/85 backdrop-blur-2xl backdrop-saturate-[180%] border-b border-white/[0.08] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs sticky top-0 z-40"
+      >
         <span className="text-[#e8d090] font-semibold tracking-wide flex items-center gap-2 min-w-0 flex-1">
           <BarbachuLogo className="w-4 h-4 shrink-0" />
           <span className="truncate">
@@ -222,6 +175,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
         {/* Sticky Nav Bar */}
         <nav
+          ref={navRef}
           className={`bar sticky top-[58px] z-30 flex gap-2 overflow-x-auto no-scrollbar transition-all duration-200 -mx-4 px-4 ${
             isBarStuck
               ? 'stuck py-2.5 bg-[#161618]/85 backdrop-blur-2xl backdrop-saturate-[180%] shadow-[0_8px_24px_rgba(0,0,0,0.4)] border-b border-white/[0.08]'
@@ -232,7 +186,10 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
           {chips.map((chip) => (
             <button
               key={chip.id}
+              id={`chip-${chip.id}`}
               type="button"
+              data-section-id={chip.id}
+              aria-controls={chip.id}
               aria-current={activeChip === chip.id ? 'true' : undefined}
               onClick={() => handleScrollToSection(chip.id)}
               className={`chip flex-none min-h-[40px] px-4 rounded-full text-xs font-semibold tracking-wide transition-all duration-150 active:scale-95 border whitespace-nowrap ${
@@ -241,7 +198,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                   : 'bg-[#161618]/90 text-[rgba(240,230,211,0.72)] border-white/10 hover:border-[#c8a84b]/60 hover:text-[#f0e6d3]'
               }`}
             >
-              {chip.label}
+              <span>{chip.label}</span>
             </button>
           ))}
         </nav>
@@ -249,7 +206,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         {/* Sections */}
         <div className="space-y-12 mt-6">
           {menuSections.map((sec) => (
-            <section key={sec.id} id={sec.id} className="sec">
+            <section key={sec.id} id={sec.id} className="sec scroll-mt-[138px]">
               {sec.part && (
                 <p className="part font-serif font-bold text-2xl sm:text-3xl text-[#c8a84b] mb-3 tracking-tight">
                   {sec.part}
@@ -300,6 +257,17 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                       )}
                     </motion.button>
                   ))}
+                </div>
+              )}
+
+              {/* Reserved placeholder when sec-nuevos is waiting for initial Firestore sync or has no custom items */}
+              {sec.id === 'sec-nuevos' && sec.items.length === 0 && (
+                <div className="list mt-3 min-h-[68px] bg-[#161618]/85 backdrop-blur-xl border border-white/10 rounded-[22px] px-4 py-4 flex items-center justify-between text-xs text-[rgba(240,230,211,0.65)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+                  <span>
+                    {liveProducts.length === 0
+                      ? 'Cargando especiales del día...'
+                      : 'Próximamente nuevos platillos de temporada.'}
+                  </span>
                 </div>
               )}
 

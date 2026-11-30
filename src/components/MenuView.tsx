@@ -396,7 +396,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
               Instagram
             </a>
             <a
-              href="https://www.facebook.com/share/14xz4YsgiW6/?mibextid=wwXIfr"
+              href="https://www.facebook.com/share/1JYTVujzkT/?mibextid=wwXIfr"
               target="_blank"
               rel="noopener noreferrer"
               className="text-[#c8a84b] hover:underline py-2"

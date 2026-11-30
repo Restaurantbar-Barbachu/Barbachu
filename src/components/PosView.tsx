@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
@@ -56,7 +56,11 @@ import {
   TerminalSession,
 } from '../types';
 import { ModifierScopePicker } from './ModifierScopePicker';
-const AdminDashboard = lazy(() => import('./AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+const AdminDashboard = lazyWithRetry(
+  () => import('./AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
+  'AdminDashboard'
+);
 import { BarbachuLogo } from './BarbachuLogo';
 import { CategorySidebar } from './CategorySidebar';
 import {
@@ -82,11 +86,26 @@ import { useInventory } from '../hooks/useInventory';
 import { TableMap } from './TableMap';
 import { KitchenView } from './KitchenView';
 import { CashierView } from './CashierView';
-const PosAnalyticsDashboard = lazy(() => import('./PosAnalyticsDashboard').then(m => ({ default: m.PosAnalyticsDashboard })));
-const PosDashboardPanel = lazy(() => import('./PosDashboardPanel').then(m => ({ default: m.PosDashboardPanel })));
-const SalesDashboard = lazy(() => import('./SalesDashboard').then(m => ({ default: m.SalesDashboard })));
-const InventoryManagementView = lazy(() => import('./InventoryManagementView').then(m => ({ default: m.InventoryManagementView })));
-const OrderHistoryView = lazy(() => import('./OrderHistoryView').then(m => ({ default: m.OrderHistoryView })));
+const PosAnalyticsDashboard = lazyWithRetry(
+  () => import('./PosAnalyticsDashboard').then((m) => ({ default: m.PosAnalyticsDashboard })),
+  'PosAnalyticsDashboard'
+);
+const PosDashboardPanel = lazyWithRetry(
+  () => import('./PosDashboardPanel').then((m) => ({ default: m.PosDashboardPanel })),
+  'PosDashboardPanel'
+);
+const SalesDashboard = lazyWithRetry(
+  () => import('./SalesDashboard').then((m) => ({ default: m.SalesDashboard })),
+  'SalesDashboard'
+);
+const InventoryManagementView = lazyWithRetry(
+  () => import('./InventoryManagementView').then((m) => ({ default: m.InventoryManagementView })),
+  'InventoryManagementView'
+);
+const OrderHistoryView = lazyWithRetry(
+  () => import('./OrderHistoryView').then((m) => ({ default: m.OrderHistoryView })),
+  'OrderHistoryView'
+);
 import { ToastNotification } from './ToastNotification';
 import type { OrderToastEvent, ToastVariant } from '../lib/securePosApi';
 import {

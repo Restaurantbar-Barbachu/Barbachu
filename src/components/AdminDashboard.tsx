@@ -699,6 +699,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           user: actingAdminName,
           action: 'Acceso Google autorizado',
           detail: `Correo ${emailNormalized} autorizado para terminal multi-dispositivo`,
+        }).catch((err) => {
+          notify(`Error autorizando acceso Google: ${err instanceof Error ? err.message : 'Sin permisos'}`);
         });
       }
     }
@@ -818,6 +820,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           user: actingAdminName,
           action: 'Acceso Google autorizado',
           detail: `Correo ${cleanEmail} vinculado a ${cleanName}`,
+        }).catch((err) => {
+          notify(`Error actualizando acceso Google: ${err instanceof Error ? err.message : 'Sin permisos'}`);
         });
       }
     }

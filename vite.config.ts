@@ -95,8 +95,18 @@ export default defineConfig({
       ],
       workbox: {
         importScripts: ['/sw-push.js'],
+        cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,json}'],
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [
+          /^\/api\//,
+          /^\/node_modules\//,
+          /\/@vite/,
+          /\/src\//,
+          /\.[a-zA-Z0-9]+(\?.*)?$/,
+        ],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

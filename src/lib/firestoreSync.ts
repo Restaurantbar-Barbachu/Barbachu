@@ -14,6 +14,7 @@ import {
   serverTimestamp,
   startAfter,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
   type DocumentData,
@@ -2248,6 +2249,54 @@ export async function fsDeleteStaffUser(
   }
 }
 
+function buildSanitizedPosConfigDoc(
+  existing: DocumentData,
+  fallbackOwnerUid: string,
+  overrides: {
+    name?: string;
+    tagline?: string;
+    address?: string;
+    phone?: string;
+    whatsappNumber?: string;
+    receiptFooter?: string;
+    suggestedTipPct?: number;
+    autoLockMinutes?: number;
+    permissions?: Record<UserRole, RolePermissions>;
+    authorizedEmails?: string[];
+  }
+): Record<string, unknown> {
+  const nameRaw = overrides.name !== undefined ? overrides.name : (typeof existing.name === 'string' ? existing.name : '');
+  const taglineRaw = overrides.tagline !== undefined ? overrides.tagline : (typeof existing.tagline === 'string' ? existing.tagline : DEFAULT_CONFIG.tagline);
+  const addressRaw = overrides.address !== undefined ? overrides.address : (typeof existing.address === 'string' ? existing.address : DEFAULT_CONFIG.address);
+  const phoneRaw = overrides.phone !== undefined ? overrides.phone : (typeof existing.phone === 'string' ? existing.phone : '');
+  const currencyRaw = typeof existing.currency === 'string' ? existing.currency : '';
+  const whatsappRaw = overrides.whatsappNumber !== undefined ? overrides.whatsappNumber : (typeof existing.whatsappNumber === 'string' ? existing.whatsappNumber : '');
+  const footerRaw = overrides.receiptFooter !== undefined ? overrides.receiptFooter : (typeof existing.receiptFooter === 'string' ? existing.receiptFooter : DEFAULT_CONFIG.receiptFooter);
+  const tipSource = overrides.suggestedTipPct !== undefined ? overrides.suggestedTipPct : existing.suggestedTipPct;
+  const lockSource = overrides.autoLockMinutes !== undefined ? overrides.autoLockMinutes : existing.autoLockMinutes;
+  const rawPerms = overrides.permissions ?? (existing.permissions as Record<UserRole, RolePermissions> | undefined);
+  const safePerms = rawPerms && typeof rawPerms === 'object' ? rawPerms : DEFAULT_PERMISSIONS;
+  const emailsSource = overrides.authorizedEmails ?? (Array.isArray(existing.authorizedEmails) ? existing.authorizedEmails : []);
+
+  return {
+    name: boundStr(nameRaw, 80) || DEFAULT_CONFIG.name,
+    tagline: boundStr(taglineRaw, 120),
+    address: boundStr(addressRaw, 200),
+    phone: boundStr(phoneRaw, 40),
+    currency: boundStr(currencyRaw, 10) || DEFAULT_CONFIG.currency,
+    whatsappNumber: boundStr(whatsappRaw, 24),
+    receiptFooter: boundStr(footerRaw, 160) || DEFAULT_CONFIG.receiptFooter,
+    suggestedTipPct: Math.min(30, Math.max(0, Math.round(Number(tipSource ?? DEFAULT_CONFIG.suggestedTipPct) || 0))),
+    autoLockMinutes: Math.min(120, Math.max(0, Math.round(Number(lockSource ?? 0) || 0))),
+    nextOrderNumber: Math.max(1, Math.round(Number(existing.nextOrderNumber) || 1)),
+    nextReceiptNumber: Math.max(1, Math.round(Number(existing.nextReceiptNumber) || 1)),
+    permissions: safePerms,
+    authorizedEmails: ensureEmailList(emailsSource),
+    ownerUid: typeof existing.ownerUid === 'string' && existing.ownerUid ? existing.ownerUid : sanitizeFirestoreId(fallbackOwnerUid, 'adm'),
+    updatedAt: serverTimestamp(),
+  };
+}
+
 export async function fsUpdatePosPermissionsAndEmails(
   nextPermissions: Record<UserRole, RolePermissions>,
   nextEmails: string[],
@@ -2264,19 +2313,37 @@ export async function fsUpdatePosPermissionsAndEmails(
       if (!snap.exists()) {
         throw new Error('Configuración POS no inicializada en Firestore.');
       }
-      tx.update(cfgRef, {
+      const sanitizedConfig = buildSanitizedPosConfigDoc(snap.data() || {}, user.uid, {
         permissions: nextPermissions,
         authorizedEmails: emails,
-        updatedAt: serverTimestamp(),
       });
+      tx.set(cfgRef, sanitizedConfig);
       tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, emails));
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'pos_config/main');
+    return;
+  }
 
-    // Propagate authorizedEmails to workspace collections so newly authorized operators can list them
-    const callerEmail = (user.email || '').toLowerCase();
-    const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
-    const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
-    for (const colName of colsToSync) {
+  // Propagate authorizedEmails to workspace collections so newly authorized operators can list them.
+  // Executed outside pos_config/main try/catch so downstream docs never misreport pos_config/main permissions.
+  const callerEmail = (user.email || '').toLowerCase();
+  const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+  const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
+
+  const buildColUpdate = (colName: (typeof colsToSync)[number]): Record<string, unknown> => {
+    const updateData: Record<string, unknown> = { authorizedEmails: emails };
+    if (colName === 'inventory' || colName === 'orders') {
+      updateData.updatedAt = serverTimestamp();
+    } else if (colName === 'pos_terminals') {
+      updateData.lastSeenAt = serverTimestamp();
+      updateData.updatedAt = serverTimestamp();
+    }
+    return updateData;
+  };
+
+  for (const colName of colsToSync) {
+    try {
       const colQ = isBootstrap
         ? query(collection(db, colName), limit(500))
         : query(collection(db, colName), where('authorizedEmails', 'array-contains', callerEmail), limit(500));
@@ -2286,17 +2353,18 @@ export async function fsUpdatePosPermissionsAndEmails(
         const slice = snap.docs.slice(i, i + 400);
         const batch = writeBatch(db);
         for (const d of slice) {
-          const updateData: Record<string, unknown> = { authorizedEmails: emails };
-          if (colName === 'inventory' || colName === 'orders') {
-            updateData.updatedAt = serverTimestamp();
-          }
-          batch.update(d.ref, updateData);
+          batch.update(d.ref, buildColUpdate(colName));
         }
-        await batch.commit();
+        try {
+          await batch.commit();
+        } catch (batchErr) {
+          console.warn(`Batch authorizedEmails sync fallback for ${colName}:`, batchErr);
+          await Promise.allSettled(slice.map((d) => updateDoc(d.ref, buildColUpdate(colName))));
+        }
       }
+    } catch (colErr) {
+      console.warn(`Non-fatal authorizedEmails propagation warning for ${colName}:`, colErr);
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, 'pos_config/main');
   }
 }
 
@@ -2375,16 +2443,17 @@ export async function fsUpdateRestaurantConfig(
       if (!cfgSnap.exists()) {
         throw new Error('Configuración del restaurante no encontrada en Firestore.');
       }
-      tx.update(cfgRef, {
-        name: boundStr(config.name, 80, 'Barbachu'),
-        tagline: boundStr(config.tagline, 120, 'Restaurante Bar'),
-        address: boundStr(config.address, 200),
-        phone: boundStr(config.phone, 40),
-        receiptFooter: boundStr(config.receiptFooter, 160, '¡Gracias por su preferencia!'),
-        suggestedTipPct: Math.min(30, Math.max(0, Math.round(Number(config.suggestedTipPct) || 0))),
-        autoLockMinutes: Math.min(120, Math.max(0, Math.round(Number(config.autoLockMinutes) || 0))),
-        updatedAt: serverTimestamp(),
+      const sanitizedConfig = buildSanitizedPosConfigDoc(cfgSnap.data() || {}, user.uid, {
+        name: config.name,
+        tagline: config.tagline,
+        address: config.address,
+        phone: config.phone,
+        whatsappNumber: config.whatsappNumber,
+        receiptFooter: config.receiptFooter,
+        suggestedTipPct: config.suggestedTipPct,
+        autoLockMinutes: config.autoLockMinutes,
       });
+      tx.set(cfgRef, sanitizedConfig);
       tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
     });
   } catch (error) {

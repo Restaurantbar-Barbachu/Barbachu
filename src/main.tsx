@@ -38,10 +38,11 @@ async function registerServiceWorker() {
       return;
     }
 
-    await navigator.serviceWorker.register(swUrl, {
+    const reg = await navigator.serviceWorker.register(swUrl, {
       scope: '/',
       updateViaCache: 'none',
     });
+    void reg.update().catch(() => undefined);
   } catch {
     // Ignore SW registration failures when offline or blocked by host/iframe policy
   }

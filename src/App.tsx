@@ -1,11 +1,15 @@
-import React, { useState, useEffect, Component, ErrorInfo, ReactNode, lazy, Suspense } from 'react';
+import React, { useState, useEffect, Component, ErrorInfo, ReactNode, Suspense } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { OfflineIndicator } from './components/PwaControls';
+import { MenuView } from './components/MenuView';
 import { purgeFirestorePersistenceCache, recoverFromFirestoreInternalError } from './lib/firebase';
 import { isFirestoreInternalAssertionError } from './utils/firestoreRecovery';
+import { clearStaleSwAndCaches, isDynamicImportError, lazyWithRetry } from './utils/lazyWithRetry';
 
-const PosView = lazy(() => import('./components/PosView').then(m => ({ default: m.PosView })));
-const MenuView = lazy(() => import('./components/MenuView').then(m => ({ default: m.MenuView })));
+const PosView = lazyWithRetry(
+  () => import('./components/PosView').then((m) => ({ default: m.PosView })),
+  'PosView'
+);
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -37,10 +41,18 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   handleReset = async (forceMemoryMode = false) => {
     this.setState({ resetting: true });
     const rawMsg = this.state.error?.message || '';
+    const isChunkError = isDynamicImportError(this.state.error);
     const isFsRelated =
       isFirestoreInternalAssertionError(this.state.error) ||
       forceMemoryMode ||
       rawMsg.includes('"operationType"');
+    if (isChunkError || forceMemoryMode) {
+      try {
+        await clearStaleSwAndCaches();
+      } catch {
+        // Proceed with reload even if cache cleanup reported an error
+      }
+    }
     if (isFsRelated) {
       try {
         await purgeFirestorePersistenceCache({ forceMemoryMode });
@@ -69,6 +81,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
         }
       }
       const isInternalFsCrash = isFirestoreInternalAssertionError(this.state.error);
+      const isChunkError = isDynamicImportError(this.state.error);
 
       return (
         <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6">
@@ -88,6 +101,15 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                 <div className="p-2.5 bg-[#12151b] rounded-lg font-mono text-[11px] text-gray-300 break-words max-h-24 overflow-auto">
                   {parsedFsError?.error || rawMsg || 'INTERNAL ASSERTION FAILED'}
                 </div>
+              </div>
+            ) : isChunkError ? (
+              <div className="space-y-2 text-left bg-[#1e222b] border border-[#2a2f3a] rounded-xl p-3.5">
+                <p className="text-xs font-semibold text-[#eed889]">
+                  Hay una nueva versión disponible o expiró un módulo en caché.
+                </p>
+                <p className="text-xs text-[#8b92a0]">
+                  Al recargar se limpiará la caché temporal del navegador para cargar los archivos actualizados.
+                </p>
               </div>
             ) : parsedFsError ? (
               <div className="space-y-2 text-left bg-[#1e222b] border border-[#2a2f3a] rounded-xl p-3.5">
@@ -130,6 +152,8 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                   ? 'Reparando caché...'
                   : isInternalFsCrash
                   ? 'Reparar Caché y Reiniciar POS'
+                  : isChunkError
+                  ? 'Actualizar y Recargar'
                   : 'Reiniciar Sistema POS'}
               </button>
               {(isInternalFsCrash || parsedFsError) && (

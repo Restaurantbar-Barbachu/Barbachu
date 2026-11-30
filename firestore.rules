@@ -66,12 +66,13 @@ service cloud.firestore {
       );
     }
 
-    // Cost-optimized list guard (zero get/exists calls inside allow list)
+    // Cost-optimized list guard (zero get/exists calls inside allow list, statically query-provable)
     function canListWorkspaceDoc() {
       return isAdminEmail() || (
-        isVerified() && (
+        isVerified() &&
+        request.auth.token.email is string && (
           existing().ownerUid == request.auth.uid ||
-          (existing().authorizedEmails is list && userEmail() in existing().authorizedEmails)
+          request.auth.token.email.lower() in existing().authorizedEmails
         )
       );
     }

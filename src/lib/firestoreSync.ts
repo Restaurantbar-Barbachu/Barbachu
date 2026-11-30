@@ -14,6 +14,7 @@ import {
   serverTimestamp,
   startAfter,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
   type DocumentData,
@@ -500,10 +501,11 @@ async function runBootstrapWorkspace(user: User): Promise<{
         return {
           alreadyExists: true,
           ownerUid: typeof cfgData.ownerUid === 'string' && cfgData.ownerUid ? cfgData.ownerUid : user.uid,
+          authorizedEmails: Array.isArray(cfgData.authorizedEmails) ? (cfgData.authorizedEmails as string[]) : [],
         };
       }
       if (!isAdmin) {
-        return { alreadyExists: false, ownerUid: user.uid, denied: true };
+        return { alreadyExists: false, ownerUid: user.uid, denied: true, authorizedEmails: [] as string[] };
       }
 
       tx.set(configRef, {
@@ -523,11 +525,14 @@ async function runBootstrapWorkspace(user: User): Promise<{
         ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
         updatedAt: serverTimestamp(),
       });
-      return { alreadyExists: false, ownerUid: user.uid, denied: false };
+      return { alreadyExists: false, ownerUid: user.uid, denied: false, authorizedEmails: emails };
     });
 
     workspaceOwnerUid = configResult.ownerUid;
     if (configResult.alreadyExists) {
+      if (isBootstrapAdmin && configResult.authorizedEmails.length > 1) {
+        void reconcileMissingAuthorizedEmails(configResult.authorizedEmails);
+      }
       return { isAdmin, authorized: true, seeded: false, workspaceOwnerUid };
     }
     if (configResult.denied || !isAdmin) {
@@ -740,7 +745,21 @@ export function subscribePosWorkspace(
 
   // 3. Active Orders ONLY (where paid == false + bounded limit, excluding closed/canceled locally)
   let fallbackOrdersUnsub: (() => void) | null = null;
+  let unorderedOrdersUnsub: (() => void) | null = null;
   const activeOrdersSpec = buildActiveOrdersQuerySpec(email, isBootstrapAdmin, WORKSPACE_PAGE_LIMITS.orders);
+
+  const attachUnorderedOrdersFallback = () => {
+    if (disposed || unorderedOrdersUnsub) return;
+    unorderedOrdersUnsub = onSnapshot(
+      scopedQuery('orders', undefined, WORKSPACE_PAGE_LIMITS.orders),
+      (snap) => {
+        callbacks.onOrders(filterActiveOrders(snap.docs.map(mapOrderDoc)));
+      },
+      reportErr(OperationType.LIST, 'orders')
+    );
+    unsubs.push(unorderedOrdersUnsub);
+  };
+
   const attachOrdersFallback = () => {
     if (disposed || fallbackOrdersUnsub) return;
     fallbackOrdersUnsub = onSnapshot(
@@ -748,7 +767,13 @@ export function subscribePosWorkspace(
       (snap) => {
         callbacks.onOrders(filterActiveOrders(snap.docs.map(mapOrderDoc)));
       },
-      reportErr(OperationType.LIST, 'orders')
+      (err) => {
+        if (isMissingIndexError(err)) {
+          attachUnorderedOrdersFallback();
+          return;
+        }
+        reportErr(OperationType.LIST, 'orders')(err);
+      }
     );
     unsubs.push(fallbackOrdersUnsub);
   };
@@ -771,23 +796,52 @@ export function subscribePosWorkspace(
   );
 
   // 4. Sales (paginated recent page with limit + cursor metadata)
+  let fallbackSalesUnsub: (() => void) | null = null;
+  const handleSalesSnap = (snap: { docs: QueryDocumentSnapshot<DocumentData>[] }) => {
+    const sales = snap.docs.map(mapSaleDoc);
+    const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    const hasMore = snap.docs.length >= WORKSPACE_PAGE_LIMITS.sales;
+    sales.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
+    callbacks.onSales(sales, { nextCursor: lastDoc, hasMore });
+  };
   unsubs.push(
     onSnapshot(
       scopedQuery('sales', 'paidAt', WORKSPACE_PAGE_LIMITS.sales),
-      (snap) => {
-        const sales = snap.docs.map(mapSaleDoc);
-        const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
-        const hasMore = snap.docs.length >= WORKSPACE_PAGE_LIMITS.sales;
-        sales.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
-        callbacks.onSales(sales, { nextCursor: lastDoc, hasMore });
-      },
-      reportErr(OperationType.LIST, 'sales')
+      handleSalesSnap,
+      (err) => {
+        if (isMissingIndexError(err) && !disposed && !fallbackSalesUnsub) {
+          fallbackSalesUnsub = onSnapshot(
+            scopedQuery('sales', undefined, WORKSPACE_PAGE_LIMITS.sales),
+            handleSalesSnap,
+            reportErr(OperationType.LIST, 'sales')
+          );
+          unsubs.push(fallbackSalesUnsub);
+          return;
+        }
+        reportErr(OperationType.LIST, 'sales')(err);
+      }
     )
   );
 
   // 5. Current Open Shift ONLY (where isOpen == true, limit(1)), falling back to latest closed shift one-shot when empty
   let fallbackShiftUnsub: (() => void) | null = null;
+  let unorderedShiftUnsub: (() => void) | null = null;
   const openShiftSpec = buildOpenShiftQuerySpec(email, isBootstrapAdmin);
+
+  const attachUnorderedShiftFallback = () => {
+    if (disposed || unorderedShiftUnsub) return;
+    unorderedShiftUnsub = onSnapshot(
+      scopedQuery('shifts', undefined, 10),
+      (snap) => {
+        if (snap.empty) return;
+        const latest = selectActiveOrLatestShift(snap.docs.map(mapShiftDoc));
+        if (latest) callbacks.onShift(latest);
+      },
+      reportErr(OperationType.LIST, 'shifts')
+    );
+    unsubs.push(unorderedShiftUnsub);
+  };
+
   const attachShiftFallback = () => {
     if (disposed || fallbackShiftUnsub) return;
     fallbackShiftUnsub = onSnapshot(
@@ -797,7 +851,13 @@ export function subscribePosWorkspace(
         const latest = selectActiveOrLatestShift(snap.docs.map(mapShiftDoc));
         if (latest) callbacks.onShift(latest);
       },
-      reportErr(OperationType.LIST, 'shifts')
+      (err) => {
+        if (isMissingIndexError(err)) {
+          attachUnorderedShiftFallback();
+          return;
+        }
+        reportErr(OperationType.LIST, 'shifts')(err);
+      }
     );
     unsubs.push(fallbackShiftUnsub);
   };
@@ -813,10 +873,11 @@ export function subscribePosWorkspace(
         }
         // No open shift currently: read latest shift one-shot so closed Corte Z state stays synchronized
         void getDocs(scopedQuery('shifts', 'openedAt', 1))
+          .catch(() => getDocs(scopedQuery('shifts', undefined, 10)))
           .then((latestSnap) => {
             if (disposed || latestSnap.empty) return;
-            const latestClosed = mapShiftDoc(latestSnap.docs[0]);
-            callbacks.onShift(latestClosed);
+            const latestClosed = selectActiveOrLatestShift(latestSnap.docs.map(mapShiftDoc));
+            if (latestClosed) callbacks.onShift(latestClosed);
           })
           .catch(() => undefined);
       },
@@ -895,15 +956,28 @@ export function subscribePosWorkspace(
   );
 
   // 7. Inventory Movements (bounded limit)
+  let fallbackMovUnsub: (() => void) | null = null;
+  const handleMovementsSnap = (snap: { docs: QueryDocumentSnapshot<DocumentData>[] }) => {
+    const list = snap.docs.map(mapMovementDoc);
+    list.sort((a, b) => a.at.localeCompare(b.at));
+    callbacks.onMovements(list);
+  };
   unsubs.push(
     onSnapshot(
       scopedQuery('inventory_movements', 'at', WORKSPACE_PAGE_LIMITS.inventoryMovements),
-      (snap) => {
-        const list = snap.docs.map(mapMovementDoc);
-        list.sort((a, b) => a.at.localeCompare(b.at));
-        callbacks.onMovements(list);
-      },
-      reportErr(OperationType.LIST, 'inventory_movements')
+      handleMovementsSnap,
+      (err) => {
+        if (isMissingIndexError(err) && !disposed && !fallbackMovUnsub) {
+          fallbackMovUnsub = onSnapshot(
+            scopedQuery('inventory_movements', undefined, WORKSPACE_PAGE_LIMITS.inventoryMovements),
+            handleMovementsSnap,
+            reportErr(OperationType.LIST, 'inventory_movements')
+          );
+          unsubs.push(fallbackMovUnsub);
+          return;
+        }
+        reportErr(OperationType.LIST, 'inventory_movements')(err);
+      }
     )
   );
 
@@ -936,39 +1010,65 @@ export function subscribePosWorkspace(
   );
 
   // 9. Staff Clock (bounded limit)
+  let fallbackClockUnsub: (() => void) | null = null;
+  const handleClockSnap = (snap: { docs: QueryDocumentSnapshot<DocumentData>[] }) => {
+    const list: TimeClockRecord[] = snap.docs.map((d) => {
+      const x = d.data();
+      return {
+        id: String(x.id || d.id),
+        userId: String(x.userId || ''),
+        userName: String(x.userName || ''),
+        role: String(x.role || 'mesero'),
+        clockIn: tsToIso(x.clockIn),
+        clockOut: x.clockOut ? tsToIso(x.clockOut) : undefined,
+        status: x.status === 'finalizado' ? 'finalizado' : 'activo',
+      };
+    });
+    list.sort((a, b) => b.clockIn.localeCompare(a.clockIn));
+    callbacks.onClock(list);
+  };
   unsubs.push(
     onSnapshot(
       scopedQuery('staff_clock', 'clockIn', WORKSPACE_PAGE_LIMITS.staffClock),
-      (snap) => {
-        const list: TimeClockRecord[] = snap.docs.map((d) => {
-          const x = d.data();
-          return {
-            id: String(x.id || d.id),
-            userId: String(x.userId || ''),
-            userName: String(x.userName || ''),
-            role: String(x.role || 'mesero'),
-            clockIn: tsToIso(x.clockIn),
-            clockOut: x.clockOut ? tsToIso(x.clockOut) : undefined,
-            status: x.status === 'finalizado' ? 'finalizado' : 'activo',
-          };
-        });
-        list.sort((a, b) => b.clockIn.localeCompare(a.clockIn));
-        callbacks.onClock(list);
-      },
-      reportErr(OperationType.LIST, 'staff_clock')
+      handleClockSnap,
+      (err) => {
+        if (isMissingIndexError(err) && !disposed && !fallbackClockUnsub) {
+          fallbackClockUnsub = onSnapshot(
+            scopedQuery('staff_clock', undefined, WORKSPACE_PAGE_LIMITS.staffClock),
+            handleClockSnap,
+            reportErr(OperationType.LIST, 'staff_clock')
+          );
+          unsubs.push(fallbackClockUnsub);
+          return;
+        }
+        reportErr(OperationType.LIST, 'staff_clock')(err);
+      }
     )
   );
 
   // 10. Audit Logs (bounded limit)
+  let fallbackAuditUnsub: (() => void) | null = null;
+  const handleAuditSnap = (snap: { docs: QueryDocumentSnapshot<DocumentData>[] }) => {
+    const list = snap.docs.map(mapAuditDoc);
+    list.sort((a, b) => a.at.localeCompare(b.at));
+    callbacks.onAudit(list);
+  };
   unsubs.push(
     onSnapshot(
       scopedQuery('audit_logs', 'at', WORKSPACE_PAGE_LIMITS.auditLogs),
-      (snap) => {
-        const list = snap.docs.map(mapAuditDoc);
-        list.sort((a, b) => a.at.localeCompare(b.at));
-        callbacks.onAudit(list);
-      },
-      reportErr(OperationType.LIST, 'audit_logs')
+      handleAuditSnap,
+      (err) => {
+        if (isMissingIndexError(err) && !disposed && !fallbackAuditUnsub) {
+          fallbackAuditUnsub = onSnapshot(
+            scopedQuery('audit_logs', undefined, WORKSPACE_PAGE_LIMITS.auditLogs),
+            handleAuditSnap,
+            reportErr(OperationType.LIST, 'audit_logs')
+          );
+          unsubs.push(fallbackAuditUnsub);
+          return;
+        }
+        reportErr(OperationType.LIST, 'audit_logs')(err);
+      }
     )
   );
 
@@ -1017,6 +1117,19 @@ export async function fsFetchSalesPage(
     const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
     return { items, nextCursor, hasMore: snap.docs.length >= pageSize };
   } catch (error) {
+    if (isMissingIndexError(error) && !options?.cursor) {
+      try {
+        const fallbackQ = isBootstrapAdmin
+          ? query(collection(db, 'sales'), limit(pageSize))
+          : query(collection(db, 'sales'), where('authorizedEmails', 'array-contains', email), limit(pageSize));
+        const fallbackSnap = await getDocs(fallbackQ);
+        const items = fallbackSnap.docs.map(mapSaleDoc).sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+        return { items, nextCursor: null, hasMore: false };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, 'sales');
+        return { items: [], nextCursor: null, hasMore: false };
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, 'sales');
     return { items: [], nextCursor: null, hasMore: false };
   }
@@ -1044,6 +1157,22 @@ export async function fsFetchClosedOrdersPage(
     const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
     return { items, nextCursor, hasMore: snap.docs.length >= pageSize };
   } catch (error) {
+    if (isMissingIndexError(error) && !options?.cursor) {
+      try {
+        const fallbackQ = isBootstrapAdmin
+          ? query(collection(db, 'orders'), limit(pageSize))
+          : query(collection(db, 'orders'), where('authorizedEmails', 'array-contains', email), limit(pageSize));
+        const fallbackSnap = await getDocs(fallbackQ);
+        const items = fallbackSnap.docs
+          .map(mapOrderDoc)
+          .filter((o) => o.paid)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        return { items, nextCursor: null, hasMore: false };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, 'orders');
+        return { items: [], nextCursor: null, hasMore: false };
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, 'orders');
     return { items: [], nextCursor: null, hasMore: false };
   }
@@ -1156,6 +1285,19 @@ export async function fsFetchInventoryMovementsPage(
     const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
     return { items, nextCursor, hasMore: snap.docs.length >= pageSize };
   } catch (error) {
+    if (isMissingIndexError(error) && !options?.cursor) {
+      try {
+        const fallbackQ = isBootstrapAdmin
+          ? query(collection(db, 'inventory_movements'), limit(pageSize))
+          : query(collection(db, 'inventory_movements'), where('authorizedEmails', 'array-contains', email), limit(pageSize));
+        const fallbackSnap = await getDocs(fallbackQ);
+        const items = fallbackSnap.docs.map(mapMovementDoc).sort((a, b) => b.at.localeCompare(a.at));
+        return { items, nextCursor: null, hasMore: false };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, 'inventory_movements');
+        return { items: [], nextCursor: null, hasMore: false };
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, 'inventory_movements');
     return { items: [], nextCursor: null, hasMore: false };
   }
@@ -1175,6 +1317,19 @@ export async function fsFetchAuditLogsPage(
     const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
     return { items, nextCursor, hasMore: snap.docs.length >= pageSize };
   } catch (error) {
+    if (isMissingIndexError(error) && !options?.cursor) {
+      try {
+        const fallbackQ = isBootstrapAdmin
+          ? query(collection(db, 'audit_logs'), limit(pageSize))
+          : query(collection(db, 'audit_logs'), where('authorizedEmails', 'array-contains', email), limit(pageSize));
+        const fallbackSnap = await getDocs(fallbackQ);
+        const items = fallbackSnap.docs.map(mapAuditDoc).sort((a, b) => b.at.localeCompare(a.at));
+        return { items, nextCursor: null, hasMore: false };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, 'audit_logs');
+        return { items: [], nextCursor: null, hasMore: false };
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, 'audit_logs');
     return { items: [], nextCursor: null, hasMore: false };
   }
@@ -2248,6 +2403,102 @@ export async function fsDeleteStaffUser(
   }
 }
 
+function buildSanitizedPosConfigDoc(
+  existing: DocumentData,
+  fallbackOwnerUid: string,
+  overrides: {
+    name?: string;
+    tagline?: string;
+    address?: string;
+    phone?: string;
+    whatsappNumber?: string;
+    receiptFooter?: string;
+    suggestedTipPct?: number;
+    autoLockMinutes?: number;
+    permissions?: Record<UserRole, RolePermissions>;
+    authorizedEmails?: string[];
+  }
+): Record<string, unknown> {
+  const nameRaw = overrides.name !== undefined ? overrides.name : (typeof existing.name === 'string' ? existing.name : '');
+  const taglineRaw = overrides.tagline !== undefined ? overrides.tagline : (typeof existing.tagline === 'string' ? existing.tagline : DEFAULT_CONFIG.tagline);
+  const addressRaw = overrides.address !== undefined ? overrides.address : (typeof existing.address === 'string' ? existing.address : DEFAULT_CONFIG.address);
+  const phoneRaw = overrides.phone !== undefined ? overrides.phone : (typeof existing.phone === 'string' ? existing.phone : '');
+  const currencyRaw = typeof existing.currency === 'string' ? existing.currency : '';
+  const whatsappRaw = overrides.whatsappNumber !== undefined ? overrides.whatsappNumber : (typeof existing.whatsappNumber === 'string' ? existing.whatsappNumber : '');
+  const footerRaw = overrides.receiptFooter !== undefined ? overrides.receiptFooter : (typeof existing.receiptFooter === 'string' ? existing.receiptFooter : DEFAULT_CONFIG.receiptFooter);
+  const tipSource = overrides.suggestedTipPct !== undefined ? overrides.suggestedTipPct : existing.suggestedTipPct;
+  const lockSource = overrides.autoLockMinutes !== undefined ? overrides.autoLockMinutes : existing.autoLockMinutes;
+  const rawPerms = overrides.permissions ?? (existing.permissions as Record<UserRole, RolePermissions> | undefined);
+  const safePerms = rawPerms && typeof rawPerms === 'object' ? rawPerms : DEFAULT_PERMISSIONS;
+  const emailsSource = overrides.authorizedEmails ?? (Array.isArray(existing.authorizedEmails) ? existing.authorizedEmails : []);
+
+  return {
+    name: boundStr(nameRaw, 80) || DEFAULT_CONFIG.name,
+    tagline: boundStr(taglineRaw, 120),
+    address: boundStr(addressRaw, 200),
+    phone: boundStr(phoneRaw, 40),
+    currency: boundStr(currencyRaw, 10) || DEFAULT_CONFIG.currency,
+    whatsappNumber: boundStr(whatsappRaw, 24),
+    receiptFooter: boundStr(footerRaw, 160) || DEFAULT_CONFIG.receiptFooter,
+    suggestedTipPct: Math.min(30, Math.max(0, Math.round(Number(tipSource ?? DEFAULT_CONFIG.suggestedTipPct) || 0))),
+    autoLockMinutes: Math.min(120, Math.max(0, Math.round(Number(lockSource ?? 0) || 0))),
+    nextOrderNumber: Math.max(1, Math.round(Number(existing.nextOrderNumber) || 1)),
+    nextReceiptNumber: Math.max(1, Math.round(Number(existing.nextReceiptNumber) || 1)),
+    permissions: safePerms,
+    authorizedEmails: ensureEmailList(emailsSource),
+    ownerUid: typeof existing.ownerUid === 'string' && existing.ownerUid ? existing.ownerUid : sanitizeFirestoreId(fallbackOwnerUid, 'adm'),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+let didReconcileAuthorizedEmails = false;
+
+async function reconcileMissingAuthorizedEmails(targetEmails: string[]): Promise<void> {
+  if (didReconcileAuthorizedEmails) return;
+  didReconcileAuthorizedEmails = true;
+  const emails = ensureEmailList(targetEmails);
+  if (emails.length <= 1) return;
+
+  const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
+  const buildColUpdate = (colName: (typeof colsToSync)[number]): Record<string, unknown> => {
+    const updateData: Record<string, unknown> = { authorizedEmails: emails };
+    if (colName === 'inventory' || colName === 'orders') {
+      updateData.updatedAt = serverTimestamp();
+    } else if (colName === 'pos_terminals') {
+      updateData.lastSeenAt = serverTimestamp();
+      updateData.updatedAt = serverTimestamp();
+    }
+    return updateData;
+  };
+
+  for (const colName of colsToSync) {
+    try {
+      const snap = await getDocs(query(collection(db, colName), limit(500)));
+      if (snap.empty) continue;
+      const missingDocs = snap.docs.filter((d) => {
+        const existingList = Array.isArray(d.data().authorizedEmails)
+          ? (d.data().authorizedEmails as string[]).map((e) => String(e).toLowerCase())
+          : [];
+        return emails.some((em) => !existingList.includes(em));
+      });
+      for (let i = 0; i < missingDocs.length; i += 400) {
+        const slice = missingDocs.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const d of slice) {
+          batch.update(d.ref, buildColUpdate(colName));
+        }
+        try {
+          await batch.commit();
+        } catch {
+          await Promise.allSettled(slice.map((d) => updateDoc(d.ref, buildColUpdate(colName))));
+        }
+      }
+    } catch {
+      // Non-fatal background reconciliation
+    }
+  }
+}
+
 export async function fsUpdatePosPermissionsAndEmails(
   nextPermissions: Record<UserRole, RolePermissions>,
   nextEmails: string[],
@@ -2264,19 +2515,37 @@ export async function fsUpdatePosPermissionsAndEmails(
       if (!snap.exists()) {
         throw new Error('Configuración POS no inicializada en Firestore.');
       }
-      tx.update(cfgRef, {
+      const sanitizedConfig = buildSanitizedPosConfigDoc(snap.data() || {}, user.uid, {
         permissions: nextPermissions,
         authorizedEmails: emails,
-        updatedAt: serverTimestamp(),
       });
+      tx.set(cfgRef, sanitizedConfig);
       tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, emails));
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'pos_config/main');
+    return;
+  }
 
-    // Propagate authorizedEmails to workspace collections so newly authorized operators can list them
-    const callerEmail = (user.email || '').toLowerCase();
-    const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
-    const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
-    for (const colName of colsToSync) {
+  // Propagate authorizedEmails to workspace collections so newly authorized operators can list them.
+  // Executed outside pos_config/main try/catch so downstream docs never misreport pos_config/main permissions.
+  const callerEmail = (user.email || '').toLowerCase();
+  const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+  const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
+
+  const buildColUpdate = (colName: (typeof colsToSync)[number]): Record<string, unknown> => {
+    const updateData: Record<string, unknown> = { authorizedEmails: emails };
+    if (colName === 'inventory' || colName === 'orders') {
+      updateData.updatedAt = serverTimestamp();
+    } else if (colName === 'pos_terminals') {
+      updateData.lastSeenAt = serverTimestamp();
+      updateData.updatedAt = serverTimestamp();
+    }
+    return updateData;
+  };
+
+  for (const colName of colsToSync) {
+    try {
       const colQ = isBootstrap
         ? query(collection(db, colName), limit(500))
         : query(collection(db, colName), where('authorizedEmails', 'array-contains', callerEmail), limit(500));
@@ -2286,17 +2555,18 @@ export async function fsUpdatePosPermissionsAndEmails(
         const slice = snap.docs.slice(i, i + 400);
         const batch = writeBatch(db);
         for (const d of slice) {
-          const updateData: Record<string, unknown> = { authorizedEmails: emails };
-          if (colName === 'inventory' || colName === 'orders') {
-            updateData.updatedAt = serverTimestamp();
-          }
-          batch.update(d.ref, updateData);
+          batch.update(d.ref, buildColUpdate(colName));
         }
-        await batch.commit();
+        try {
+          await batch.commit();
+        } catch (batchErr) {
+          console.warn(`Batch authorizedEmails sync fallback for ${colName}:`, batchErr);
+          await Promise.allSettled(slice.map((d) => updateDoc(d.ref, buildColUpdate(colName))));
+        }
       }
+    } catch (colErr) {
+      console.warn(`Non-fatal authorizedEmails propagation warning for ${colName}:`, colErr);
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, 'pos_config/main');
   }
 }
 
@@ -2375,16 +2645,17 @@ export async function fsUpdateRestaurantConfig(
       if (!cfgSnap.exists()) {
         throw new Error('Configuración del restaurante no encontrada en Firestore.');
       }
-      tx.update(cfgRef, {
-        name: boundStr(config.name, 80, 'Barbachu'),
-        tagline: boundStr(config.tagline, 120, 'Restaurante Bar'),
-        address: boundStr(config.address, 200),
-        phone: boundStr(config.phone, 40),
-        receiptFooter: boundStr(config.receiptFooter, 160, '¡Gracias por su preferencia!'),
-        suggestedTipPct: Math.min(30, Math.max(0, Math.round(Number(config.suggestedTipPct) || 0))),
-        autoLockMinutes: Math.min(120, Math.max(0, Math.round(Number(config.autoLockMinutes) || 0))),
-        updatedAt: serverTimestamp(),
+      const sanitizedConfig = buildSanitizedPosConfigDoc(cfgSnap.data() || {}, user.uid, {
+        name: config.name,
+        tagline: config.tagline,
+        address: config.address,
+        phone: config.phone,
+        whatsappNumber: config.whatsappNumber,
+        receiptFooter: config.receiptFooter,
+        suggestedTipPct: config.suggestedTipPct,
+        autoLockMinutes: config.autoLockMinutes,
       });
+      tx.set(cfgRef, sanitizedConfig);
       tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
     });
   } catch (error) {
@@ -2764,16 +3035,31 @@ export async function fsVerifyAnyAdminPinFromFirestore(
   try {
     const callerEmail = (user.email || '').toLowerCase();
     const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
-    const q = isBootstrap
-      ? query(collection(db, 'staff_users'), where('role', '==', 'admin'), limit(25))
-      : query(
-          collection(db, 'staff_users'),
-          where('role', '==', 'admin'),
-          where('authorizedEmails', 'array-contains', callerEmail),
-          limit(25)
-        );
-    const snap = await getDocs(q);
-    for (const d of snap.docs) {
+    let docs;
+    try {
+      const q = isBootstrap
+        ? query(collection(db, 'staff_users'), where('role', '==', 'admin'), limit(25))
+        : query(
+            collection(db, 'staff_users'),
+            where('role', '==', 'admin'),
+            where('authorizedEmails', 'array-contains', callerEmail),
+            limit(25)
+          );
+      const snap = await getDocs(q);
+      docs = snap.docs;
+    } catch (indexErr) {
+      if (!isMissingIndexError(indexErr)) throw indexErr;
+      const fallbackQ = isBootstrap
+        ? query(collection(db, 'staff_users'), limit(100))
+        : query(
+            collection(db, 'staff_users'),
+            where('authorizedEmails', 'array-contains', callerEmail),
+            limit(100)
+          );
+      const fallbackSnap = await getDocs(fallbackQ);
+      docs = fallbackSnap.docs.filter((d) => d.data().role === 'admin');
+    }
+    for (const d of docs) {
       const data = d.data();
       const valid = await verifyPinSecret(
         cleanPin,

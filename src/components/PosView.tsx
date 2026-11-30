@@ -10,6 +10,7 @@ import {
   Bell,
   BellOff,
   BookOpen,
+  Check,
   CheckCircle2,
   ChefHat,
   Clock,
@@ -35,6 +36,7 @@ import {
   Search,
   Server,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   Tag,
   Trash2,
@@ -43,6 +45,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   FullPosState,
   ModifierScope,
@@ -505,10 +508,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     throw syncError;
   }
 
+  const latestPosStateRef = useRef(state);
+  latestPosStateRef.current = state;
+
   // Keep lightweight offline cache of terminal config only
   useEffect(() => {
-    savePosState(state);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    savePosState(latestPosStateRef.current);
   }, [state.deviceConfig, state.config]);
 
   const authorizedEmails = useMemo(
@@ -1503,6 +1508,46 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     ];
   }, []);
 
+  const closeModifiersModal = useCallback(() => {
+    setModifierModalProduct(null);
+    setSelectedModifiers({});
+    setEditingCartItemIndex(null);
+    setModifierSearch('');
+    setEditingModOptionId(null);
+    setConfirmDeleteModId(null);
+    setCustomModError('');
+    setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
+    setShowCustomScopePicker(false);
+    setShowAllCatalogModifiers(false);
+  }, []);
+
+  const showModifiersModal = Boolean(
+    modifierModalProduct || (editingCartItemIndex !== null && cart[editingCartItemIndex])
+  );
+  const showForcedAdminPinModal = Boolean(
+    employeeAuthenticated &&
+      !isSessionLocked &&
+      !pinPadMode &&
+      state.activeUser?.mustChangePin &&
+      state.activeUser?.role === 'admin' &&
+      isFirebaseAdmin
+  );
+
+  useDialogA11y(Boolean(activeReceiptSale), () => setActiveReceiptSale(null));
+  useDialogA11y(Boolean(activePreCheckOrder), () => setActivePreCheckOrder(null));
+  useDialogA11y(Boolean(modalReason), () => {
+    setModalReason(null);
+    setReasonInput('');
+  });
+  useDialogA11y(Boolean(promptModal), () => setPromptModal(null));
+  useDialogA11y(Boolean(itemNoteModal), () => setItemNoteModal(null));
+  useDialogA11y(Boolean(moveTableModalOpen && selectedOrder), () => setMoveTableModalOpen(false));
+  useDialogA11y(Boolean(inventoryModal), () => setInventoryModal(null));
+  useDialogA11y(showForcedAdminPinModal);
+  useDialogA11y(isNavDrawerOpen, () => setIsNavDrawerOpen(false));
+  useDialogA11y(showModifiersModal, closeModifiersModal);
+  useDialogA11y(manualItemModalOpen, () => setManualItemModalOpen(false));
+
   // Auth loading state
   if (!authReady || cloudBooting) {
     return (
@@ -1553,7 +1598,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 setAuthLoading(false);
               }
             }}
-            className="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-white hover:bg-gray-100 active:scale-[0.98] text-[#1f1f1f] font-bold text-sm shadow-lg flex items-center justify-center gap-3 transition-all duration-150 disabled:opacity-60"
+            className="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-white hover:bg-gray-100 active:scale-[0.98] text-[#1f1f1f] font-bold text-sm shadow-lg flex items-center justify-center gap-3 transition-[transform,background-color,opacity] duration-150 disabled:opacity-60"
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
               <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
@@ -1568,7 +1613,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             <button
               type="button"
               onClick={onSwitchToMenu}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-[#e8d090] text-xs font-bold transition-all duration-150 inline-flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-[#e8d090] text-xs font-bold transition-[transform,background-color] duration-150 inline-flex items-center justify-center gap-2"
             >
               <BookOpen className="w-4 h-4" /> Ver Menú Digital Público (Clientes)
             </button>
@@ -1586,10 +1631,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           <div className="w-14 h-14 mx-auto rounded-2xl bg-[#e05252]/20 text-[#e05252] flex items-center justify-center">
             <Lock className="w-6 h-6" />
           </div>
-          <h2 className="font-serif font-bold text-xl text-white tracking-[-0.02em]">
+          <h2 className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
             Terminal Pendiente de Autorización
           </h2>
-          <p className="text-xs text-[rgba(240,230,211,0.68)] leading-relaxed">
+          <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
             Iniciaste sesión como <strong className="text-white">{firebaseUser.email}</strong>, pero este correo aún no está autorizado en la terminal de Barbachu.
           </p>
           <p className="text-xs text-[#e8d090]">
@@ -1599,7 +1644,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             <button
               type="button"
               onClick={() => void handleGoogleSignOut()}
-              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs transition-all duration-150"
+              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs transition-[transform,background-color] duration-150"
             >
               Cambiar cuenta de Google
             </button>
@@ -1607,7 +1652,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <button
                 type="button"
                 onClick={onSwitchToMenu}
-                className="w-full min-h-[44px] py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] text-white border border-white/10 text-xs font-semibold transition-all duration-150 inline-flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] text-white border border-white/10 text-xs font-semibold transition-[transform,background-color] duration-150 inline-flex items-center justify-center gap-2"
               >
                 <BookOpen className="w-4 h-4" /> Ir al Menú Digital Público
               </button>
@@ -1760,7 +1805,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               </div>
               <div className="overflow-hidden min-w-0">
                 <div className="text-xs font-bold text-white truncate">{state.activeUser.name}</div>
-                <div className="text-xs text-[#8b92a0] uppercase">{state.activeUser.role} · Cambiar</div>
+                <div className="text-xs text-[#9da5b4] uppercase">{state.activeUser.role} · Cambiar</div>
               </div>
             </button>
             <button
@@ -1774,7 +1819,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             </button>
           </div>
           <div className="px-2.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 flex items-center justify-between gap-2 text-xs">
-            <span className="text-[#8b92a0] truncate flex items-center gap-1.5" title={firebaseUser.email || ''}>
+            <span className="text-[#9da5b4] truncate flex items-center gap-1.5" title={firebaseUser.email || ''}>
               <Cloud className="w-3.5 h-3.5 text-[#25d366] shrink-0" />
               <span className="truncate">{firebaseUser.email}</span>
             </span>
@@ -1845,7 +1890,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <span className="hidden md:inline-block text-xs font-mono tabular-nums text-[#8b92a0]">
+            <span className="hidden md:inline-block text-xs font-mono tabular-nums text-[#9da5b4]">
               {new Date(nowMs).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
             </span>
             <button
@@ -1868,7 +1913,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <button
                 type="button"
                 onClick={onSwitchToMenu}
-                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-[#d4af37]/50 text-[#eed889] bg-[#1e222b] text-xs font-bold hover:bg-[#d4af37]/20 transition-all sm:hidden inline-flex items-center gap-1.5"
+                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-[#d4af37]/50 text-[#eed889] bg-[#1e222b] text-xs font-bold hover:bg-[#d4af37]/20 transition-colors sm:hidden inline-flex items-center gap-1.5"
               >
                 <BookOpen className="w-3.5 h-3.5" /> Menú
               </button>
@@ -1931,14 +1976,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   <button
                     type="button"
                     onClick={handleOpenUserSwitcher}
-                    className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs inline-flex items-center gap-1.5 transition-[transform,background-color] duration-150 whitespace-nowrap"
                   >
                     <UserCheck className="w-4 h-4" /> Cambiar Empleado (PIN)
                   </button>
                   <button
                     type="button"
                     onClick={handleLockSession}
-                    className="min-h-[44px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition-[transform,background-color] duration-150 whitespace-nowrap"
                   >
                     <Lock className="w-4 h-4 text-[#e8d090]" /> Bloquear Terminal
                   </button>
@@ -1948,7 +1993,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {/* Daily Sales Summary Card based on Firestore documents */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
                 <div className="p-5 ios-glass-card space-y-2 border-[#25d366]/25">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#8b92a0] uppercase tracking-wider">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
                     <span>Ventas Totales de Hoy</span>
                     <DollarSign className="w-4 h-4 text-[#25d366]" />
                   </div>
@@ -1961,7 +2006,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
 
                 <div className="p-5 ios-glass-card space-y-2 border-[#c8a84b]/25">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#8b92a0] uppercase tracking-wider">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
                     <span>Comandas Registradas Hoy</span>
                     <Receipt className="w-4 h-4 text-[#c8a84b]" />
                   </div>
@@ -1974,7 +2019,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
 
                 <div className="p-5 ios-glass-card space-y-2 border-white/15">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#8b92a0] uppercase tracking-wider">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
                     <span>Turno Actual de Caja</span>
                     <Clock className="w-4 h-4 text-[#e8d090]" />
                   </div>
@@ -2013,7 +2058,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     onClick={() => {
                       setView('inventory');
                     }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#e05252] hover:bg-[#c93b3b] text-white text-xs font-bold transition-all shadow-md whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#e05252] hover:bg-[#c93b3b] text-white text-xs font-bold transition-colors shadow-md whitespace-nowrap"
                   >
                     Ver Insumos en Alerta →
                   </button>
@@ -2023,34 +2068,34 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {/* Stat Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 tabular-nums">
                 <div className="p-5 ios-glass-card">
-                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.58)] font-semibold mb-1.5">Ticket Promedio Hoy</div>
+                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Ticket Promedio Hoy</div>
                   <div className="text-2xl lg:text-3xl font-mono font-bold text-[#e8d090]">
                     {canViewCash || canViewReports
                       ? formatMoney(todaySalesCount > 0 ? Math.round(todaySalesCents / todaySalesCount) : 0)
                       : `${todaySalesCount} cobros`}
                   </div>
-                  <div className="text-xs text-[rgba(240,230,211,0.58)] mt-1">
+                  <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">
                     {canViewCash || canViewReports ? `${todaySalesCount} cobros hoy` : 'Resumen de turno'}
                   </div>
                 </div>
                 <div className="p-5 ios-glass-card">
-                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.58)] font-semibold mb-1.5">Cuentas Abiertas</div>
+                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Cuentas Abiertas</div>
                   <div className="text-2xl lg:text-3xl font-mono font-bold text-white">{openOrders.length}</div>
-                  <div className="text-xs text-[rgba(240,230,211,0.58)] mt-1">{totalOccupiedTables} ubicaciones</div>
+                  <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">{totalOccupiedTables} ubicaciones</div>
                 </div>
                 <div className="p-5 ios-glass-card">
-                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.58)] font-semibold mb-1.5">Ocupación Salón</div>
+                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Ocupación Salón</div>
                   <div className="text-2xl lg:text-3xl font-mono font-bold text-[#25d366]">
                     {openOrders.filter((o) => o.service === 'mesa').length} / 8
                   </div>
-                  <div className="text-xs text-[rgba(240,230,211,0.58)] mt-1">Mesas en servicio</div>
+                  <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">Mesas en servicio</div>
                 </div>
                 <div className="p-5 ios-glass-card">
-                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.58)] font-semibold mb-1.5">Pendientes KDS</div>
+                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Pendientes KDS</div>
                   <div className="text-2xl lg:text-3xl font-mono font-bold text-[#e05252]">
                     {openOrders.filter((o) => ['sent', 'preparing'].includes(o.status)).length}
                   </div>
-                  <div className="text-xs text-[rgba(240,230,211,0.58)] mt-1">En cocina y barra</div>
+                  <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">En cocina y barra</div>
                 </div>
               </div>
 
@@ -2058,7 +2103,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Quick actions tailored to role */}
                 <div className="p-6 ios-glass-card space-y-3">
-                  <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] mb-4">
+                  <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance mb-4">
                     Accesos Rápidos · {ROLE_LABELS[activeRole]}
                   </h3>
 
@@ -2069,7 +2114,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         startNewAccount();
                         setView('pos');
                       }}
-                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-all duration-150"
+                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
                         <div className="w-10 h-10 rounded-xl bg-[#173c34] text-[#e8d090] flex items-center justify-center shrink-0">
@@ -2077,7 +2122,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         </div>
                         <div>
                           <div className="text-sm font-bold text-white">Nueva Comanda en Comandero</div>
-                          <div className="text-xs text-[rgba(240,230,211,0.62)]">Captura rápida de {state.products.length} productos</div>
+                          <div className="text-xs text-[rgba(240,230,211,0.66)]">Captura rápida de {state.products.length} productos</div>
                         </div>
                       </div>
                       <span className="text-sm text-[#c8a84b] font-bold">→</span>
@@ -2088,7 +2133,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     <button
                       type="button"
                       onClick={() => setView('tables')}
-                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-all duration-150"
+                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
                         <div className="w-10 h-10 rounded-xl bg-white/[0.06] text-[#e8d090] flex items-center justify-center shrink-0">
@@ -2096,7 +2141,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         </div>
                         <div>
                           <div className="text-sm font-bold text-white">Mapa de Mesas y Barra</div>
-                          <div className="text-xs text-[rgba(240,230,211,0.62)]">Zonas, tiempos de estancia y acción en 1 toque</div>
+                          <div className="text-xs text-[rgba(240,230,211,0.66)]">Zonas, tiempos de estancia y acción en 1 toque</div>
                         </div>
                       </div>
                       <span className="text-sm text-[#c8a84b] font-bold">→</span>
@@ -2107,7 +2152,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     <button
                       type="button"
                       onClick={() => setView('kitchen')}
-                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-all duration-150"
+                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
                         <div className="w-10 h-10 rounded-xl bg-[#e5a43b]/15 text-[#e5a43b] flex items-center justify-center shrink-0">
@@ -2115,7 +2160,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         </div>
                         <div>
                           <div className="text-sm font-bold text-white">Cocina & Barra (KDS)</div>
-                          <div className="text-xs text-[rgba(240,230,211,0.62)]">Tablero en vivo de preparación y entregas</div>
+                          <div className="text-xs text-[rgba(240,230,211,0.66)]">Tablero en vivo de preparación y entregas</div>
                         </div>
                       </div>
                       <span className="text-sm text-[#c8a84b] font-bold">→</span>
@@ -2126,7 +2171,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     <button
                       type="button"
                       onClick={() => setView('cash')}
-                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-all duration-150"
+                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
                         <div className="w-10 h-10 rounded-xl bg-[#25d366]/15 text-[#25d366] flex items-center justify-center shrink-0">
@@ -2134,7 +2179,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         </div>
                         <div>
                           <div className="text-sm font-bold text-white">Cobrar Cuenta & Corte de Caja</div>
-                          <div className="text-xs text-[rgba(240,230,211,0.62)]">Efectivo, tarjeta, arqueo de turno e imprimir tickets</div>
+                          <div className="text-xs text-[rgba(240,230,211,0.66)]">Efectivo, tarjeta, arqueo de turno e imprimir tickets</div>
                         </div>
                       </div>
                       <span className="text-sm text-[#c8a84b] font-bold">→</span>
@@ -2145,7 +2190,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     <button
                       type="button"
                       onClick={handleNavigateToAdmin}
-                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-all duration-150"
+                      className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
                         <div className="w-10 h-10 rounded-xl bg-[#c8a84b]/15 text-[#e8d090] flex items-center justify-center shrink-0">
@@ -2164,61 +2209,49 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 {/* Recent Activity */}
                 <div className="p-6 ios-glass-card">
                   <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">Comandas Activas en Sala</h3>
-                    <span className="text-xs text-[rgba(240,230,211,0.62)] tabular-nums">{openOrders.length} pendientes</span>
+                    <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">Comandas Activas en Sala</h3>
+                    <span className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums">{openOrders.length} pendientes</span>
                   </div>
                   {openOrders.length === 0 ? (
-                    <div className="text-center py-12 text-[rgba(240,230,211,0.58)] text-sm">
+                    <div className="text-center py-12 text-[rgba(240,230,211,0.66)] text-sm">
                       No hay comandas activas en este momento.
                     </div>
                   ) : (
                     <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                      <AnimatePresence initial={false}>
-                        {openOrders.slice().reverse().map((order, idx) => (
-                          <motion.div
-                            key={order.id}
-                            layout
-                            initial={{ opacity: 0, y: 8, scale: 0.98 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.96 }}
-                            whileTap={{ scale: 0.985 }}
-                            transition={{
-                              type: 'spring',
-                              stiffness: 420,
-                              damping: 32,
-                              delay: Math.min(idx * 0.02, 0.12),
-                            }}
-                            onClick={() => {
-                              if (canViewPos) {
-                                loadOrderIntoDraft(order);
-                              } else if (canViewCash) {
-                                setPayOrderId(order.id);
-                                setView('cash');
-                              } else if (canViewKitchen) {
-                                setView('kitchen');
-                              }
-                            }}
-                            className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 hover:border-[#c8a84b]/60 cursor-pointer transition-colors duration-150"
-                          >
-                            <div>
-                              <div className="text-sm font-bold text-white flex items-center gap-2 tabular-nums">
-                                <span>Cuenta #{order.number}</span>
-                                <span className="text-xs text-[#e8d090]">· {locationLabel(order.service, order.location)}</span>
-                                {order.priority === 'alta' && (
-                                  <span className="px-1.5 py-0.5 rounded-lg text-xs bg-[#e05252] text-white font-bold">ALTA</span>
-                                )}
-                              </div>
-                              <div className="text-xs text-[rgba(240,230,211,0.62)] mt-0.5 tabular-nums">
-                                {order.waiter} · {order.items.reduce((s, i) => s + i.qty, 0)} productos · {formatElapsedTime(order.createdAt, nowMs)}
-                              </div>
+                      {openOrders.slice().reverse().map((order) => (
+                        <button
+                          key={order.id}
+                          type="button"
+                          onClick={() => {
+                            if (canViewPos) {
+                              loadOrderIntoDraft(order);
+                            } else if (canViewCash) {
+                              setPayOrderId(order.id);
+                              setView('cash');
+                            } else if (canViewKitchen) {
+                              setView('kitchen');
+                            }
+                          }}
+                          className="w-full text-left flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 hover:border-[#c8a84b]/60 active:scale-[0.99] transition-[transform,border-color,background-color] duration-150"
+                        >
+                          <div>
+                            <div className="text-sm font-bold text-white flex items-center gap-2 tabular-nums">
+                              <span>Cuenta #{order.number}</span>
+                              <span className="text-xs text-[#e8d090]">· {locationLabel(order.service, order.location)}</span>
+                              {order.priority === 'alta' && (
+                                <span className="px-1.5 py-0.5 rounded-lg text-xs bg-[#e05252] text-white font-bold">ALTA</span>
+                              )}
                             </div>
-                            <div className="text-right tabular-nums">
-                              <div className="font-mono font-bold text-sm text-[#e8d090]">{formatMoney(order.totalCents)}</div>
-                              <span className="text-xs font-bold text-[rgba(240,230,211,0.58)] uppercase">{order.status}</span>
+                            <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5 tabular-nums">
+                              {order.waiter} · {order.items.reduce((s, i) => s + i.qty, 0)} productos · {formatElapsedTime(order.createdAt, nowMs)}
                             </div>
-                          </motion.div>
-                        ))}
-                      </AnimatePresence>
+                          </div>
+                          <div className="text-right tabular-nums">
+                            <div className="font-mono font-bold text-sm text-[#e8d090]">{formatMoney(order.totalCents)}</div>
+                            <span className="text-xs font-bold text-[rgba(240,230,211,0.68)] uppercase">{order.status}</span>
+                          </div>
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -2288,10 +2321,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                             setCart([]);
                           }
                         }}
-                        className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                        className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors duration-150 whitespace-nowrap shrink-0 ${
                           currentService === svc.id
                             ? 'bg-[#c8a84b] text-[#0a0a0b]'
-                            : 'text-[rgba(240,230,211,0.72)] hover:text-white'
+                            : 'text-[rgba(240,230,211,0.75)] hover:text-white'
                         }`}
                       >
                         {svc.label}
@@ -2326,7 +2359,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           }`}
                         >
                           <span className="font-bold">#{o.number}</span>
-                          <span className="text-[rgba(240,230,211,0.55)]">·</span>
+                          <span className="text-[rgba(240,230,211,0.68)]">·</span>
                           <span>{locationLabel(o.service, o.location)}</span>
                           <span className="font-mono font-bold text-[#e8d090]">{formatMoney(o.totalCents)}</span>
                         </button>
@@ -2354,19 +2387,19 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                             setCart([]);
                           }
                         }}
-                        className={`flex-none min-h-[44px] px-3.5 py-1.5 rounded-2xl border text-xs transition-all flex items-center gap-2 tabular-nums whitespace-nowrap ${
+                        className={`flex-none min-h-[44px] px-3.5 py-1.5 rounded-2xl border text-xs transition-colors duration-150 flex items-center gap-2 tabular-nums whitespace-nowrap ${
                           isSelectedLoc
                             ? 'bg-[#c8a84b]/20 border-[#c8a84b] text-white font-bold'
                             : locOrders.length > 0
                             ? 'bg-[#173c34]/50 border-[#25d366]/40 text-white hover:border-[#c8a84b]'
-                            : 'bg-[#0a0a0b]/55 border-white/10 text-[rgba(240,230,211,0.72)] hover:border-white/30'
+                            : 'bg-[#0a0a0b]/55 border-white/10 text-[rgba(240,230,211,0.75)] hover:border-white/30'
                         }`}
                       >
                         <span>{opt.label}</span>
                         {locOrders.length > 0 ? (
                           <span className="font-mono font-bold text-[#25d366]">{formatMoney(locSum)}</span>
                         ) : (
-                          <span className="text-xs text-[rgba(240,230,211,0.45)]">Libre</span>
+                          <span className="text-xs text-[rgba(240,230,211,0.66)]">Libre</span>
                         )}
                       </button>
                     );
@@ -2424,7 +2457,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         <span className="text-xs uppercase tracking-[0.06em] font-bold text-[#e8d090] inline-flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 shrink-0" /> Más Pedidos (1 Toque)
                         </span>
-                        <span className="text-xs text-[rgba(240,230,211,0.52)]">Acceso instantáneo</span>
+                        <span className="text-xs text-[rgba(240,230,211,0.68)]">Acceso instantáneo</span>
                       </div>
                       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
                         {quickFireProducts.map((qp) => {
@@ -2434,7 +2467,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               key={qp.key}
                               type="button"
                               onClick={() => handleAddProduct(qp)}
-                              className={`flex-none min-h-[54px] px-3.5 py-2 rounded-2xl border text-left transition-all active:scale-[0.97] ${
+                              className={`flex-none min-h-[54px] px-3.5 py-2 rounded-2xl border text-left transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] ${
                                 qtyInCart > 0
                                   ? 'bg-[#173c34]/85 border-[#c8a84b] text-white'
                                   : 'bg-white/[0.04] border-white/10 hover:border-[#c8a84b]/60 text-white'
@@ -2489,7 +2522,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     />
 
                     <div className="flex-1 w-full min-w-0 p-3.5 sm:p-4 ios-glass-card">
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-[rgba(240,230,211,0.68)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-[rgba(240,230,211,0.72)]">
                         <span className="font-semibold truncate min-w-0">
                           {searchQuery.trim()
                             ? `Búsqueda: "${searchQuery.trim()}" (${filteredProducts.length})`
@@ -2524,94 +2557,83 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       </div>
 
                       {filteredProducts.length === 0 ? (
-                        <div className="py-16 text-center text-[rgba(240,230,211,0.58)] text-sm">
+                        <div className="py-16 text-center text-[rgba(240,230,211,0.68)] text-sm">
                           {searchQuery.trim()
                             ? `No se encontraron productos con "${searchQuery}".`
                             : 'No hay productos en este grupo con el filtro de estación actual.'}
                         </div>
                       ) : (
                         <div className="pos-product-grid">
-                          {filteredProducts.map((p, idx) => {
+                          {filteredProducts.map((p) => {
                             const qtyInCart = cartQtyMap.get(p.key) || 0;
                             return (
-                              <motion.div
+                              <div
                                 key={p.key}
-                                role="button"
-                                tabIndex={p.saleEnabled ? 0 : -1}
-                                aria-label={`Agregar ${p.name}`}
-                                initial={{ opacity: 0, y: 8, scale: 0.98 }}
-                                animate={{ opacity: 1, y: 0, scale: 1 }}
-                                whileTap={p.saleEnabled ? { scale: 0.96 } : undefined}
-                                transition={{
-                                  type: 'spring',
-                                  stiffness: 450,
-                                  damping: 32,
-                                  delay: Math.min(idx * 0.01, 0.12),
-                                }}
-                                onClick={() => handleAddProduct(p)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    handleAddProduct(p);
-                                  }
-                                }}
-                                className={`pos-prod-card ${!p.saleEnabled ? 'opacity-40 cursor-not-allowed' : ''} ${
+                                className={`pos-prod-card ${!p.saleEnabled ? 'opacity-45' : ''} ${
                                   qtyInCart > 0 ? '!border-[#c8a84b] ring-1 ring-[#c8a84b]/40' : ''
                                 }`}
                               >
-                                <div className="min-w-0">
-                                  <div className="flex items-center justify-between gap-1.5 min-w-0">
-                                    <span className="prod-key flex-1 min-w-0">
-                                      {p.key} · {p.category}
-                                    </span>
-                                    {qtyInCart > 0 && (
-                                      <span className="text-xs font-mono font-bold text-[#25d366] tabular-nums shrink-0">
-                                        ×{qtyInCart}
+                                <button
+                                  type="button"
+                                  disabled={!p.saleEnabled}
+                                  aria-label={`Agregar ${p.name}`}
+                                  onClick={() => handleAddProduct(p)}
+                                  className="flex-1 w-full text-left flex flex-col min-w-0 cursor-pointer disabled:cursor-not-allowed active:scale-[0.98] transition-transform duration-100 rounded-lg"
+                                >
+                                  <div className="min-w-0 w-full">
+                                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                      <span className="prod-key flex-1 min-w-0">
+                                        {p.key} · {p.category}
                                       </span>
-                                    )}
+                                      {qtyInCart > 0 && (
+                                        <span className="text-xs font-mono font-bold text-[#25d366] tabular-nums shrink-0">
+                                          ×{qtyInCart}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="prod-name">{p.name}</div>
                                   </div>
-                                  <div className="prod-name">{p.name}</div>
-                                </div>
+                                </button>
                                 <div className="mt-auto pt-2 border-t border-white/10 space-y-1.5">
                                   <div className="flex items-center justify-between gap-1.5 min-w-0">
-                                    <span className="prod-price truncate">
+                                    <span className="prod-price truncate tabular-nums">
                                       {p.saleEnabled ? formatMoney(p.priceCents) : 'Sin precio'}
                                     </span>
                                     <div className="flex items-center gap-1 shrink-0">
                                       {qtyInCart > 0 && (
                                         <button
                                           type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleDecrementProductByKey(p.key);
-                                          }}
+                                          onClick={() => handleDecrementProductByKey(p.key)}
                                           aria-label={`Quitar uno de ${p.name}`}
-                                          className="w-7 h-7 rounded-lg bg-[#e05252]/20 hover:bg-[#e05252] text-[#e05252] hover:text-white font-bold flex items-center justify-center transition-colors"
+                                          className="w-8 h-8 rounded-lg bg-[#e05252]/20 hover:bg-[#e05252] text-[#e05252] hover:text-white font-bold flex items-center justify-center transition-colors"
                                         >
                                           <Minus className="w-3.5 h-3.5" />
                                         </button>
                                       )}
-                                      <span className="w-7 h-7 rounded-lg bg-[#173c34] text-[#25d366] font-bold flex items-center justify-center text-xs">
-                                        +
-                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={!p.saleEnabled}
+                                        onClick={() => handleAddProduct(p)}
+                                        aria-label={`Sumar uno de ${p.name}`}
+                                        className="w-8 h-8 rounded-lg bg-[#173c34] hover:bg-[#235449] disabled:opacity-40 text-[#25d366] font-bold flex items-center justify-center text-xs transition-colors"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                      </button>
                                     </div>
                                   </div>
                                   {p.saleEnabled && (
                                     <button
                                       type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenNewProductModifiers(p);
-                                      }}
+                                      onClick={() => handleOpenNewProductModifiers(p)}
                                       aria-label={`Modificar ${p.name}`}
                                       title="Agregar con modificadores"
-                                      className="w-full min-h-[30px] px-2 rounded-xl bg-[#c8a84b]/15 hover:bg-[#c8a84b] text-[#e8d090] hover:text-[#0a0a0b] border border-[#c8a84b]/35 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                                      className="w-full min-h-[34px] px-2 rounded-xl bg-[#c8a84b]/15 hover:bg-[#c8a84b] text-[#e8d090] hover:text-[#0a0a0b] border border-[#c8a84b]/35 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
                                     >
                                       <Tag className="w-3 h-3 shrink-0" /> Modificar
                                     </button>
                                   )}
                                 </div>
-                              </motion.div>
+                              </div>
                             );
                           })}
                         </div>
@@ -2696,8 +2718,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   {/* Waiter & 1-Tap Priority */}
                   <div className="grid grid-cols-12 gap-2 text-xs">
                     <div className="col-span-7">
-                      <label className="block text-[rgba(240,230,211,0.58)] mb-1 font-semibold">Mesero / Atiende</label>
+                      <label htmlFor="pos-waiter-input" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Mesero / Atiende</label>
                       <input
+                        id="pos-waiter-input"
                         type="text"
                         value={waiter}
                         onChange={(e) => setWaiter(e.target.value)}
@@ -2705,11 +2728,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       />
                     </div>
                     <div className="col-span-5">
-                      <label className="block text-[rgba(240,230,211,0.58)] mb-1 font-semibold">Prioridad</label>
+                      <label htmlFor="pos-priority-btn" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Prioridad</label>
                       <button
+                        id="pos-priority-btn"
                         type="button"
                         onClick={() => setPriority((p) => (p === 'normal' ? 'alta' : 'normal'))}
-                        className={`w-full min-h-[42px] px-3 py-1.5 rounded-2xl border font-bold text-xs transition-all flex items-center justify-center gap-1 ${
+                        className={`w-full min-h-[42px] px-3 py-1.5 rounded-2xl border font-bold text-xs transition-colors flex items-center justify-center gap-1 ${
                           priority === 'alta'
                             ? 'bg-[#e05252]/20 border-[#e05252] text-[#e05252]'
                             : 'bg-[#0a0a0b]/70 border-white/10 text-[#f0e6d3]'
@@ -2724,16 +2748,16 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   {/* Optional customer name for non-delivery services (searchable in Order History) */}
                   {currentService !== 'domicilio' && (
                     <div className="text-xs">
-                      <label className="block text-[rgba(240,230,211,0.58)] mb-1 font-semibold">
+                      <label htmlFor="pos-customer-name" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                         Cliente (Opcional)
                       </label>
                       <input
+                        id="pos-customer-name"
                         type="text"
                         value={deliveryData.name}
                         onChange={(e) => setDeliveryData((prev) => ({ ...prev, name: e.target.value }))}
                         placeholder="Nombre del cliente para identificar ticket..."
-                        aria-label="Nombre del cliente"
-                        className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                        className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-[#c8a84b]"
                       />
                     </div>
                   )}
@@ -2774,7 +2798,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   {/* Cart items list */}
                   <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                     {cart.length === 0 ? (
-                      <div className="py-10 text-center text-[rgba(240,230,211,0.5)] text-xs">
+                      <div className="py-10 text-center text-[rgba(240,230,211,0.68)] text-xs">
                         Toca productos del catálogo para armar la comanda.
                       </div>
                     ) : (
@@ -2784,17 +2808,16 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           return (
                             <motion.div
                               key={item.lineId || `${item.key}-${idx}`}
-                              layout
-                              initial={{ opacity: 0, y: 10, scale: 0.97 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              exit={{ opacity: 0, x: -18, scale: 0.95 }}
-                              transition={{ type: 'spring', stiffness: 440, damping: 30 }}
+                              initial={{ opacity: 0, scale: 0.98 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.96 }}
+                              transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
                               className="p-3 rounded-2xl bg-[#0a0a0b]/55 border border-white/10 space-y-2"
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="text-xs font-bold text-white leading-snug">{item.name}</div>
-                                  <div className="text-xs text-[rgba(240,230,211,0.58)] tabular-nums mt-0.5">
+                                  <div className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums mt-0.5">
                                     {modifiersTotalCents(item) > 0
                                       ? `${formatMoney(item.priceCents)} + ${formatMoney(modifiersTotalCents(item))} extras = ${formatMoney(unitTotalCents(item))} c/u`
                                       : `${formatMoney(item.priceCents)} c/u`}{' '}
@@ -2837,9 +2860,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                         onClick={() => handleRemoveModifierFromCartItem(targetId, mi)}
                                         aria-label={`Quitar modificador ${mod.name}`}
                                         title={`Quitar ${mod.name}`}
-                                        className="w-4 h-4 rounded-full hover:bg-[#e05252]/30 text-[#e8d090] hover:text-white flex items-center justify-center transition-colors"
+                                        className="w-6 h-6 rounded-full hover:bg-[#e05252]/30 text-[#e8d090] hover:text-white flex items-center justify-center transition-colors"
                                       >
-                                        <X className="w-2.5 h-2.5" />
+                                        <X className="w-3 h-3" />
                                       </button>
                                     </span>
                                   ))}
@@ -2856,7 +2879,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                 <div className="p-2.5 rounded-xl bg-[#16191f] border border-[#c8a84b]/40 space-y-2 text-[11px]">
                                   <div className="grid grid-cols-3 gap-2">
                                     <div>
-                                      <label className="block text-[rgba(240,230,211,0.62)] mb-0.5 font-semibold">
+                                      <label className="block text-[rgba(240,230,211,0.68)] mb-0.5 font-semibold">
                                         Precio ($)
                                       </label>
                                       <input
@@ -2869,7 +2892,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                       />
                                     </div>
                                     <div>
-                                      <label className="block text-[rgba(240,230,211,0.62)] mb-0.5 font-semibold">
+                                      <label className="block text-[rgba(240,230,211,0.68)] mb-0.5 font-semibold">
                                         Cantidad
                                       </label>
                                       <input
@@ -2882,7 +2905,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                       />
                                     </div>
                                     <div>
-                                      <label className="block text-[rgba(240,230,211,0.62)] mb-0.5 font-semibold">
+                                      <label className="block text-[rgba(240,230,211,0.68)] mb-0.5 font-semibold">
                                         Estación
                                       </label>
                                       <select
@@ -2899,7 +2922,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                     <button
                                       type="button"
                                       onClick={() => setEditingCartItemFieldsId(null)}
-                                      className="px-2.5 py-1 rounded-lg bg-white/[0.06] text-white font-semibold"
+                                      className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white/[0.06] text-white font-semibold"
                                     >
                                       Cerrar
                                     </button>
@@ -2913,7 +2936,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                         });
                                         if (ok) setEditingCartItemFieldsId(null);
                                       }}
-                                      className="px-3 py-1 rounded-lg bg-[#c8a84b] text-[#0a0a0b] font-bold"
+                                      className="min-h-[30px] px-3 py-1 rounded-lg bg-[#c8a84b] text-[#0a0a0b] font-bold"
                                     >
                                       Aplicar
                                     </button>
@@ -2922,19 +2945,19 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               )}
 
                               <div className="flex items-center justify-between pt-1.5 border-t border-white/10 text-[11px] gap-1.5">
-                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-x-1 gap-y-1 min-w-0">
                                   <button
                                     type="button"
                                     onClick={() => handleOpenCartItemModifiers(item, idx)}
                                     title="Modificar extras y preparación"
-                                    className="text-[#c8a84b] hover:underline font-semibold whitespace-nowrap"
+                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[#c8a84b] hover:bg-[#c8a84b]/10 font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                                   >
-                                    ⚙️ Mods
+                                    <SlidersHorizontal className="w-3 h-3" /> Mods
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleEditItemNote(targetId)}
-                                    className="text-[rgba(240,230,211,0.68)] hover:text-[#e8d090] font-semibold whitespace-nowrap"
+                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-[#e8d090] hover:bg-white/[0.05] font-semibold whitespace-nowrap"
                                   >
                                     {item.note ? 'Nota' : '+ Nota'}
                                   </button>
@@ -2950,7 +2973,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                         setEditLineStation(item.station || 'cocina');
                                       }
                                     }}
-                                    className="text-[rgba(240,230,211,0.68)] hover:text-white font-semibold inline-flex items-center gap-0.5 whitespace-nowrap"
+                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-white hover:bg-white/[0.05] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                                     title="Editar precio, cantidad o estación"
                                   >
                                     <Edit3 className="w-3 h-3" /> Editar
@@ -2958,7 +2981,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                   <button
                                     type="button"
                                     onClick={() => handleDuplicateCartItem(targetId)}
-                                    className="text-[rgba(240,230,211,0.68)] hover:text-white font-semibold inline-flex items-center gap-0.5 whitespace-nowrap"
+                                    aria-label={`Duplicar ${item.name}`}
+                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-white hover:bg-white/[0.05] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                                     title="Duplicar línea en comanda"
                                   >
                                     <Copy className="w-3 h-3" />
@@ -2966,7 +2990,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                   <button
                                     type="button"
                                     onClick={() => handleCancelItem(targetId)}
-                                    className="text-[#e05252] hover:underline font-semibold whitespace-nowrap"
+                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[#e05252] hover:bg-[#e05252]/10 font-semibold whitespace-nowrap"
                                   >
                                     Cancelar
                                   </button>
@@ -2989,13 +3013,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       value={generalNote}
                       onChange={(e) => setGeneralNote(e.target.value)}
                       placeholder="Nota general para cocina o barra..."
-                      className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                      aria-label="Nota general para cocina o barra"
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-[#c8a84b]"
                     />
                   </div>
 
                   {/* Subtotals & Total */}
                   <div className="pt-3 border-t border-white/10 space-y-1 text-xs tabular-nums">
-                    <div className="flex justify-between text-[rgba(240,230,211,0.62)]">
+                    <div className="flex justify-between text-[rgba(240,230,211,0.72)]">
                       <span>Subtotal ({cart.reduce((s, i) => s + i.qty, 0)} art.)</span>
                       <span>{formatMoney(subtotalCents(cart))}</span>
                     </div>
@@ -3038,7 +3063,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     type="button"
                     disabled={cart.length === 0 || isOrderMutating}
                     onClick={() => void handleSendOrder()}
-                    className="w-full min-h-[48px] py-3.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] active:scale-[0.98] text-white font-bold text-sm shadow-lg disabled:opacity-40 disabled:cursor-not-allowed transition-all border border-[#c8a84b]/45 flex items-center justify-center gap-2"
+                    className="w-full min-h-[48px] py-3.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] active:scale-[0.98] text-white font-bold text-sm shadow-lg disabled:opacity-40 disabled:cursor-not-allowed transition-[transform,background-color,opacity] duration-150 border border-[#c8a84b]/45 flex items-center justify-center gap-2"
                   >
                     <Flame className="w-4 h-4 text-[#e8d090]" />
                     <span>
@@ -3092,7 +3117,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       <button
                         type="button"
                         onClick={handleOpenDraftPreCheck}
-                        className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/15 text-[#e8d090] font-bold text-xs transition-all flex items-center justify-center gap-1.5"
+                        className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] active:scale-[0.98] border border-white/15 text-[#e8d090] font-bold text-xs transition-[transform,background-color] duration-150 flex items-center justify-center gap-1.5"
                       >
                         <FileText className="w-4 h-4" /> Pre-cuenta
                       </button>
@@ -3103,12 +3128,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                             setPayOrderId(currentOrderId);
                             setView('cash');
                           }}
-                          className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs transition-all shadow-md flex items-center justify-center gap-1.5"
+                          className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs transition-[transform,background-color] duration-150 shadow-md flex items-center justify-center gap-1.5"
                         >
                           <DollarSign className="w-4 h-4" /> Cobrar en Caja
                         </button>
                       ) : (
-                        <div className="flex items-center justify-center text-xs text-[rgba(240,230,211,0.52)] px-2 text-center">
+                        <div className="flex items-center justify-center text-xs text-[rgba(240,230,211,0.68)] px-2 text-center">
                           {currentOrderId ? 'Cobro exclusivo de Caja' : 'Envía primero para cobrar'}
                         </div>
                       )}
@@ -3313,95 +3338,140 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       </nav>
 
       {/* Printable Receipt Modal (Sale Ticket) */}
-      {activeReceiptSale && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="bg-white/95 backdrop-blur-xl text-black rounded-[28px] max-w-sm w-full p-6 shadow-2xl border border-white/40 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-200">
-              <h3 className="font-bold text-base tracking-tight">Ticket de Venta</h3>
-              <button
-                type="button"
-                onClick={() => setActiveReceiptSale(null)}
-                className="w-11 h-11 rounded-full bg-black/5 hover:bg-black/10 flex items-center justify-center text-gray-600 hover:text-black font-bold transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <pre
-              id="printable-receipt"
-              className="text-xs leading-tight font-mono bg-gray-50 p-4 rounded-2xl border border-gray-200 overflow-x-auto whitespace-pre"
+      <AnimatePresence>
+        {activeReceiptSale && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setActiveReceiptSale(null)}
+            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="receipt-modal-title"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white/95 backdrop-blur-xl text-black rounded-[28px] max-w-sm w-full p-6 shadow-2xl border border-white/40 space-y-4"
             >
-              {printReceiptText(activeReceiptSale, state.config)}
-            </pre>
+              <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+                <h3 id="receipt-modal-title" className="font-bold text-base tracking-tight text-balance">Ticket de Venta</h3>
+                <button
+                  type="button"
+                  onClick={() => setActiveReceiptSale(null)}
+                  aria-label="Cerrar ticket de venta"
+                  className="w-11 h-11 rounded-full bg-black/5 hover:bg-black/10 flex items-center justify-center text-gray-600 hover:text-black font-bold transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+              <pre
+                id="printable-receipt"
+                className="text-xs leading-tight font-mono bg-gray-50 p-4 rounded-2xl border border-gray-200 overflow-x-auto whitespace-pre"
               >
-                <Printer className="w-4 h-4" /> Imprimir Ticket (80mm)
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveReceiptSale(null)}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gray-200 hover:bg-gray-300 text-black font-bold text-xs transition-colors"
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                {printReceiptText(activeReceiptSale, state.config)}
+              </pre>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Printer className="w-4 h-4" /> Imprimir Ticket (80mm)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveReceiptSale(null)}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gray-200 hover:bg-gray-300 text-black font-bold text-xs transition-colors"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Printable Pre-Check Proforma Modal */}
-      {activePreCheckOrder && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="bg-white/95 backdrop-blur-xl text-black rounded-[28px] max-w-sm w-full p-6 shadow-2xl border border-white/40 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-200">
-              <h3 className="font-bold text-base tracking-tight">Pre-cuenta (Proforma)</h3>
-              <button
-                type="button"
-                onClick={() => setActivePreCheckOrder(null)}
-                className="w-11 h-11 rounded-full bg-black/5 hover:bg-black/10 flex items-center justify-center text-gray-600 hover:text-black font-bold transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <pre
-              id="printable-receipt"
-              className="text-xs leading-tight font-mono bg-gray-50 p-4 rounded-2xl border border-gray-200 overflow-x-auto whitespace-pre"
+      <AnimatePresence>
+        {activePreCheckOrder && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setActivePreCheckOrder(null)}
+            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="precheck-modal-title"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white/95 backdrop-blur-xl text-black rounded-[28px] max-w-sm w-full p-6 shadow-2xl border border-white/40 space-y-4"
             >
-              {printPreCheckText(activePreCheckOrder, state.config)}
-            </pre>
+              <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+                <h3 id="precheck-modal-title" className="font-bold text-base tracking-tight text-balance">Pre-cuenta (Proforma)</h3>
+                <button
+                  type="button"
+                  onClick={() => setActivePreCheckOrder(null)}
+                  aria-label="Cerrar pre-cuenta"
+                  className="w-11 h-11 rounded-full bg-black/5 hover:bg-black/10 flex items-center justify-center text-gray-600 hover:text-black font-bold transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+              <pre
+                id="printable-receipt"
+                className="text-xs leading-tight font-mono bg-gray-50 p-4 rounded-2xl border border-gray-200 overflow-x-auto whitespace-pre"
               >
-                <Printer className="w-4 h-4" /> Imprimir Pre-cuenta
-              </button>
-              <button
-                type="button"
-                onClick={() => setActivePreCheckOrder(null)}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gray-200 hover:bg-gray-300 text-black font-bold text-xs transition-colors"
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                {printPreCheckText(activePreCheckOrder, state.config)}
+              </pre>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Printer className="w-4 h-4" /> Imprimir Pre-cuenta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePreCheckOrder(null)}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gray-200 hover:bg-gray-300 text-black font-bold text-xs transition-colors"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Reason Modal (Audited cancellation / discount) */}
       {modalReason && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reason-modal-title"
+        >
           <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left">
-            <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">{modalReason.title}</h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)] leading-relaxed">
+            <h3 id="reason-modal-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">{modalReason.title}</h3>
+            <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
               Por trazabilidad y control de auditoría, escribe el motivo justificado de esta acción:
             </p>
             <textarea
@@ -3410,7 +3480,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               value={reasonInput}
               onChange={(e) => setReasonInput(e.target.value)}
               placeholder="Escribe el motivo aquí..."
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white text-xs placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+              aria-label="Motivo de la acción"
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white text-xs placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-[#c8a84b]"
             />
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -3442,11 +3513,17 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
       {/* Prompt Modal (Split / Discount) */}
       {promptModal && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prompt-modal-title"
+        >
           <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left">
-            <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">{promptModal.title}</h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)]">{promptModal.label}</p>
+            <h3 id="prompt-modal-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">{promptModal.title}</h3>
+            <label htmlFor="pos-prompt-input" className="block text-xs text-[rgba(240,230,211,0.72)]">{promptModal.label}</label>
             <input
+              id="pos-prompt-input"
               autoFocus
               type="text"
               value={promptValue}
@@ -3478,13 +3555,23 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
       {/* Item Note Modal with 1-Tap Modifier Chips */}
       {itemNoteModal && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left">
+        <div
+          onClick={() => setItemNoteModal(null)}
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="item-note-modal-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left"
+          >
             <div className="flex items-center justify-between">
-              <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">Modificadores de Preparación</h3>
+              <h3 id="item-note-modal-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">Modificadores de Preparación</h3>
               <button
                 type="button"
                 onClick={() => setItemNoteModal(null)}
+                aria-label="Cerrar modificadores de preparación"
                 className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.72)] hover:text-white transition-colors"
               >
                 <X className="w-4 h-4" />
@@ -3517,7 +3604,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
             {prepCatalogModifiers.length > 0 && (
               <div className="space-y-1.5">
-                <span className="block text-xs uppercase tracking-[0.06em] text-[rgba(240,230,211,0.58)] font-semibold">
+                <span className="block text-xs uppercase tracking-[0.06em] text-[rgba(240,230,211,0.72)] font-semibold">
                   Modificadores de carta ($0)
                 </span>
                 <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
@@ -3547,7 +3634,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs uppercase tracking-[0.06em] text-[rgba(240,230,211,0.58)] font-semibold">
+                <label htmlFor="pos-item-custom-note" className="block text-xs uppercase tracking-[0.06em] text-[rgba(240,230,211,0.72)] font-semibold">
                   Nota personalizada
                 </label>
                 <div className="flex items-center gap-3 text-[11px]">
@@ -3577,6 +3664,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
               </div>
               <input
+                id="pos-item-custom-note"
                 type="text"
                 value={itemNoteValue}
                 onChange={(e) => setItemNoteValue(e.target.value)}
@@ -3615,28 +3703,39 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
       {/* Transfer / Merge Table Modal */}
       {moveTableModalOpen && selectedOrder && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left">
+        <div
+          onClick={() => setMoveTableModalOpen(false)}
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="move-table-modal-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left"
+          >
             <div className="flex items-center justify-between">
-              <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">
+              <h3 id="move-table-modal-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">
                 Mover o Unir Cuenta #{selectedOrder.number}
               </h3>
               <button
                 type="button"
                 onClick={() => setMoveTableModalOpen(false)}
+                aria-label="Cerrar diálogo de mover cuenta"
                 className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.72)] hover:text-white transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-[rgba(240,230,211,0.68)]">
+            <p className="text-xs text-[rgba(240,230,211,0.72)]">
               Ubicación actual: <strong className="text-white">{locationLabel(selectedOrder.service, selectedOrder.location)}</strong>
             </p>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Nuevo Servicio</label>
+                <label htmlFor="pos-move-service" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Nuevo Servicio</label>
                 <select
+                  id="pos-move-service"
                   value={moveTargetService}
                   onChange={(e) => {
                     const s = e.target.value as ServiceType;
@@ -3654,8 +3753,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </select>
               </div>
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Destino</label>
+                <label htmlFor="pos-move-location" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Destino</label>
                 <select
+                  id="pos-move-location"
                   value={moveTargetLocation}
                   onChange={(e) => setMoveTargetLocation(e.target.value)}
                   className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white"
@@ -3726,9 +3826,18 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
       {/* Inventory Intake / Adjust / MinStock Modal */}
       {inventoryModal && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left">
-            <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">
+        <div
+          onClick={() => setInventoryModal(null)}
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="inventory-modal-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left"
+          >
+            <h3 id="inventory-modal-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">
               {inventoryModal.type === 'entrada'
                 ? 'Registrar Compra / Entrada de Insumo'
                 : inventoryModal.type === 'merma'
@@ -3741,7 +3850,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1">
+                <label htmlFor="pos-inv-qty" className="block text-[rgba(240,230,211,0.72)] mb-1">
                   {inventoryModal.type === 'entrada'
                     ? 'Cantidad a ingresar'
                     : inventoryModal.type === 'merma'
@@ -3751,6 +3860,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     : 'Cantidad mínima para activar alerta'}
                 </label>
                 <input
+                  id="pos-inv-qty"
                   type="number"
                   placeholder="Cantidad"
                   value={invQty}
@@ -3762,8 +3872,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {inventoryModal.type !== 'minStock' && (
                 <>
                   <div>
-                    <label className="block text-[rgba(240,230,211,0.68)] mb-1">Costo Unitario ($ MXN)</label>
+                    <label htmlFor="pos-inv-cost" className="block text-[rgba(240,230,211,0.72)] mb-1">Costo Unitario ($ MXN)</label>
                     <input
+                      id="pos-inv-cost"
                       type="number"
                       placeholder="Costo"
                       value={invCost}
@@ -3773,8 +3884,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   </div>
 
                   <div>
-                    <label className="block text-[rgba(240,230,211,0.68)] mb-1">Motivo / Proveedor</label>
+                    <label htmlFor="pos-inv-reason" className="block text-[rgba(240,230,211,0.72)] mb-1">Motivo / Proveedor</label>
                     <input
+                      id="pos-inv-reason"
                       type="text"
                       placeholder="Ej. Factura o conteo semanal..."
                       value={invReason}
@@ -3850,85 +3962,85 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       )}
 
       {/* Mandatory 0000 Admin PIN Replacement Modal */}
-      {employeeAuthenticated &&
-        !isSessionLocked &&
-        !pinPadMode &&
-        state.activeUser?.mustChangePin &&
-        state.activeUser?.role === 'admin' &&
-        isFirebaseAdmin && (
-          <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!firebaseUser) return;
-                if (!isValidFourDigitPin(forcePinNew)) {
-                  setForcePinError('El nuevo PIN debe tener exactamente 4 dígitos numéricos.');
-                  return;
-                }
-                if (isWeakDefaultPin(forcePinNew)) {
-                  setForcePinError('Por seguridad, elige un PIN distinto a 0000.');
-                  return;
-                }
-                if (forcePinNew !== forcePinConfirm) {
-                  setForcePinError('Los PIN ingresados no coinciden.');
-                  return;
-                }
-                setSavingForcedPin(true);
-                setForcePinError(null);
-                const now = new Date().toISOString();
-                const auditEntry: AuditLogEntry = {
-                  id: uid(),
-                  at: now,
-                  user: state.activeUser.name,
-                  action: 'PIN inicial actualizado',
-                  detail: `${state.activeUser.name} reemplazó el PIN inicial 0000 por un código personal`,
-                };
-                try {
-                  const newHash = await fsUpdateStaffPin(
-                    state.activeUser.id,
-                    forcePinNew,
-                    firebaseUser,
-                    authorizedEmails,
-                    auditEntry
-                  );
-                  setState((prev) => ({
-                    ...prev,
-                    activeUser: { ...prev.activeUser, pin: '****', pinHash: newHash, mustChangePin: false },
-                    users: prev.users.map((u) =>
-                      u.id === prev.activeUser.id
-                        ? { ...u, pin: '****', pinHash: newHash, mustChangePin: false }
-                        : u
-                    ),
-                    audit: [...prev.audit, auditEntry],
-                  }));
-                  setForcePinNew('');
-                  setForcePinConfirm('');
-                  notify('PIN personal de administrador actualizado con éxito.');
-                } catch (err) {
-                  setForcePinError(err instanceof Error ? err.message : 'No se pudo actualizar el PIN.');
-                } finally {
-                  setSavingForcedPin(false);
-                }
-              }}
-              className="w-full max-w-md ios-glass-modal border-[#c8a84b]/40 p-6 space-y-4 text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-[#f2a93b]/15 border border-[#f2a93b]/40 flex items-center justify-center text-[#f2a93b] shrink-0">
-                  <Lock className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-serif font-bold text-lg text-white">Cambia el PIN Inicial (0000)</h3>
-                  <p className="text-xs text-[rgba(240,230,211,0.68)]">
-                    Por seguridad, asigna un PIN personal de 4 dígitos para {state.activeUser.name} antes de operar.
-                  </p>
-                </div>
+      {showForcedAdminPinModal && (
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="forced-pin-modal-title"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!firebaseUser) return;
+              if (!isValidFourDigitPin(forcePinNew)) {
+                setForcePinError('El nuevo PIN debe tener exactamente 4 dígitos numéricos.');
+                return;
+              }
+              if (isWeakDefaultPin(forcePinNew)) {
+                setForcePinError('Por seguridad, elige un PIN distinto a 0000.');
+                return;
+              }
+              if (forcePinNew !== forcePinConfirm) {
+                setForcePinError('Los PIN ingresados no coinciden.');
+                return;
+              }
+              setSavingForcedPin(true);
+              setForcePinError(null);
+              const now = new Date().toISOString();
+              const auditEntry: AuditLogEntry = {
+                id: uid(),
+                at: now,
+                user: state.activeUser.name,
+                action: 'PIN inicial actualizado',
+                detail: `${state.activeUser.name} reemplazó el PIN inicial 0000 por un código personal`,
+              };
+              try {
+                const newHash = await fsUpdateStaffPin(
+                  state.activeUser.id,
+                  forcePinNew,
+                  firebaseUser,
+                  authorizedEmails,
+                  auditEntry
+                );
+                setState((prev) => ({
+                  ...prev,
+                  activeUser: { ...prev.activeUser, pin: '****', pinHash: newHash, mustChangePin: false },
+                  users: prev.users.map((u) =>
+                    u.id === prev.activeUser.id
+                      ? { ...u, pin: '****', pinHash: newHash, mustChangePin: false }
+                      : u
+                  ),
+                  audit: [...prev.audit, auditEntry],
+                }));
+                setForcePinNew('');
+                setForcePinConfirm('');
+                notify('PIN personal de administrador actualizado con éxito.');
+              } catch (err) {
+                setForcePinError(err instanceof Error ? err.message : 'No se pudo actualizar el PIN.');
+              } finally {
+                setSavingForcedPin(false);
+              }
+            }}
+            className="w-full max-w-md ios-glass-modal border-[#c8a84b]/40 p-6 space-y-4 text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-[#f2a93b]/15 border border-[#f2a93b]/40 flex items-center justify-center text-[#f2a93b] shrink-0">
+                <Lock className="w-5 h-5" />
               </div>
+              <div>
+                <h3 id="forced-pin-modal-title" className="font-serif font-bold text-lg text-white text-balance">Cambia el PIN Inicial (0000)</h3>
+                <p className="text-xs text-[rgba(240,230,211,0.72)]">
+                  Por seguridad, asigna un PIN personal de 4 dígitos para {state.activeUser.name} antes de operar.
+                </p>
+              </div>
+            </div>
 
-              {forcePinError && (
-                <div className="p-3 rounded-2xl bg-[#e05252]/15 border border-[#e05252]/40 text-xs text-[#e05252]">
-                  {forcePinError}
-                </div>
-              )}
+            {forcePinError && (
+              <div className="p-3 rounded-2xl bg-[#e05252]/15 border border-[#e05252]/40 text-xs text-[#e05252]">
+                {forcePinError}
+              </div>
+            )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -4037,130 +4149,150 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       />
 
       {/* iOS Navigation Drawer (Menú Desplegable de Navegación) */}
-      {isNavDrawerOpen && (
-        <div className="fixed inset-0 z-50 ios-scrim flex justify-start" role="dialog" aria-modal="true">
-          <div className="w-80 max-w-[85vw] h-full bg-[#16191f]/95 backdrop-blur-2xl border-r border-[#d4af37]/30 p-6 flex flex-col justify-between shadow-2xl overflow-y-auto animate-in slide-in-from-left duration-200">
-            <div className="space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-white/10">
-                <div className="flex items-center gap-3">
-                  <BarbachuLogo className="w-8 h-auto" />
-                  <div>
-                    <h3 className="font-serif font-bold text-lg text-white">BARBACHU</h3>
-                    <p className="text-xs text-[#c8a84b] uppercase tracking-wider">Menú iOS · Navegación</p>
+      <AnimatePresence>
+        {isNavDrawerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setIsNavDrawerOpen(false)}
+            className="fixed inset-0 z-50 ios-scrim flex justify-start"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="nav-drawer-title"
+          >
+            <motion.div
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-80 max-w-[85vw] h-full bg-[#16191f]/95 backdrop-blur-2xl border-r border-[#d4af37]/30 p-6 flex flex-col justify-between shadow-2xl overflow-y-auto"
+            >
+              <div className="space-y-6">
+                <div className="flex items-center justify-between pb-4 border-b border-white/10">
+                  <div className="flex items-center gap-3">
+                    <BarbachuLogo className="w-8 h-auto" />
+                    <div>
+                      <h3 id="nav-drawer-title" className="font-serif font-bold text-lg text-white">BARBACHU</h3>
+                      <p className="text-xs text-[#c8a84b] uppercase tracking-wider">Navegación POS</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsNavDrawerOpen(false)}
+                    aria-label="Cerrar menú de navegación"
+                    className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Operator info card */}
+                <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-[#173c34] text-[#eed889] font-bold text-xs flex items-center justify-center border border-[#d4af37]/40 shrink-0">
+                    {state.activeUser.avatar}
+                  </div>
+                  <div className="overflow-hidden min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{state.activeUser.name}</div>
+                    <div className="text-xs text-[#c8a84b] uppercase">{ROLE_LABELS[state.activeUser.role]} · {state.activeUser.area}</div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsNavDrawerOpen(false)}
-                  className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+
+                {/* Navigation Links */}
+                <nav className="space-y-1.5">
+                  {[
+                    { id: 'dashboard', label: 'Resumen General', icon: LayoutDashboard, show: true },
+                    { id: 'pos', label: 'Comandero POS', icon: Receipt, show: canViewPos },
+                    { id: 'tables', label: 'Mapa de Mesas', icon: UtensilsCrossed, badge: totalOccupiedTables, show: canViewTables },
+                    { id: 'kitchen', label: 'Cocina & Barra KDS', icon: Flame, badge: openOrders.length, show: canViewKitchen },
+                    { id: 'cash', label: 'Caja & Cobros', icon: DollarSign, show: canViewCash },
+                    { id: 'history', label: 'Historial de Pedidos', icon: History, show: canViewHistory },
+                    { id: 'inventory', label: 'Control de Inventario', icon: Package, badge: lowStockItems.length, show: canViewInventory },
+                    { id: 'reports', label: 'Reportes de Venta', icon: BarChart3, show: canViewReports },
+                    { id: 'admin', label: 'Administración & Personal', icon: Settings, show: canViewAdmin },
+                  ].filter(i => i.show).map((item) => {
+                    const Icon = item.icon;
+                    const isActive = view === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setView(item.id as PosViewRoute);
+                          setIsNavDrawerOpen(false);
+                        }}
+                        className={`w-full min-h-[46px] px-4 rounded-2xl flex items-center gap-3 text-xs font-bold transition-colors ${
+                          isActive
+                            ? 'bg-gradient-to-r from-[#d4af37] to-[#eed889] text-black shadow-lg'
+                            : 'bg-white/[0.03] hover:bg-white/[0.08] text-white'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{item.label}</span>
+                        {typeof item.badge === 'number' && item.badge > 0 && (
+                          <span className={`ml-auto px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${isActive ? 'bg-black text-white' : 'bg-[#d4af37] text-black'}`}>
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
 
-              {/* Operator info card */}
-              <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-[#173c34] text-[#eed889] font-bold text-xs flex items-center justify-center border border-[#d4af37]/40 shrink-0">
-                  {state.activeUser.avatar}
+              {/* Bottom Actions in Drawer */}
+              <div className="pt-4 border-t border-white/10 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNavDrawerOpen(false);
+                    setIsDeviceModalOpen(true);
+                  }}
+                  className="w-full min-h-[44px] px-4 rounded-2xl bg-[#173c34] hover:bg-[#28584c] border border-[#c8a84b]/40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Server className="w-4 h-4" /> Conexión de Dispositivos (Sync)
+                </button>
+                {onSwitchToMenu && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNavDrawerOpen(false);
+                      onSwitchToMenu();
+                    }}
+                    className="w-full min-h-[44px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-[#eed889] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <BookOpen className="w-4 h-4" /> Menú Digital Clientes
+                  </button>
+                )}
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNavDrawerOpen(false);
+                      handleOpenUserSwitcher();
+                    }}
+                    className="flex-1 min-h-[42px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-semibold"
+                  >
+                    Cambiar Usuario
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNavDrawerOpen(false);
+                      handleLockSession();
+                    }}
+                    className="min-h-[42px] px-3 rounded-xl bg-[#e05252]/20 hover:bg-[#e05252] text-[#e05252] hover:text-white text-xs font-semibold transition-colors"
+                  >
+                    Bloquear
+                  </button>
                 </div>
-                <div className="overflow-hidden min-w-0">
-                  <div className="text-xs font-bold text-white truncate">{state.activeUser.name}</div>
-                  <div className="text-xs text-[#c8a84b] uppercase">{ROLE_LABELS[state.activeUser.role]} · {state.activeUser.area}</div>
-                </div>
               </div>
-
-              {/* Navigation Links */}
-              <nav className="space-y-1.5">
-                {[
-                  { id: 'dashboard', label: 'Resumen General', icon: LayoutDashboard, show: true },
-                  { id: 'pos', label: 'Comandero POS', icon: Receipt, show: canViewPos },
-                  { id: 'tables', label: 'Mapa de Mesas', icon: UtensilsCrossed, badge: totalOccupiedTables, show: canViewTables },
-                  { id: 'kitchen', label: 'Cocina & Barra KDS', icon: Flame, badge: openOrders.length, show: canViewKitchen },
-                  { id: 'cash', label: 'Caja & Cobros', icon: DollarSign, show: canViewCash },
-                  { id: 'history', label: 'Historial de Pedidos', icon: History, show: canViewHistory },
-                  { id: 'inventory', label: 'Control de Inventario', icon: Package, badge: lowStockItems.length, show: canViewInventory },
-                  { id: 'reports', label: 'Reportes de Venta', icon: BarChart3, show: canViewReports },
-                  { id: 'admin', label: 'Administración & Personal', icon: Settings, show: canViewAdmin },
-                ].filter(i => i.show).map((item) => {
-                  const Icon = item.icon;
-                  const isActive = view === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setView(item.id as PosViewRoute);
-                        setIsNavDrawerOpen(false);
-                      }}
-                      className={`w-full min-h-[46px] px-4 rounded-2xl flex items-center gap-3 text-xs font-bold transition-colors ${
-                        isActive
-                          ? 'bg-gradient-to-r from-[#d4af37] to-[#eed889] text-black shadow-lg'
-                          : 'bg-white/[0.03] hover:bg-white/[0.08] text-white'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span>{item.label}</span>
-                      {typeof item.badge === 'number' && item.badge > 0 && (
-                        <span className={`ml-auto px-2 py-0.5 rounded-full text-xs font-bold ${isActive ? 'bg-black text-white' : 'bg-[#d4af37] text-black'}`}>
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-
-            {/* Bottom Actions in Drawer */}
-            <div className="pt-4 border-t border-white/10 space-y-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsNavDrawerOpen(false);
-                  setIsDeviceModalOpen(true);
-                }}
-                className="w-full min-h-[44px] px-4 rounded-2xl bg-[#173c34] hover:bg-[#28584c] border border-[#c8a84b]/40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
-              >
-                <Server className="w-4 h-4" /> Conexión de Dispositivos (Sync)
-              </button>
-              {onSwitchToMenu && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsNavDrawerOpen(false);
-                    onSwitchToMenu();
-                  }}
-                  className="w-full min-h-[44px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-[#eed889] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
-                >
-                  <BookOpen className="w-4 h-4" /> Menú Digital Clientes
-                </button>
-              )}
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsNavDrawerOpen(false);
-                    handleOpenUserSwitcher();
-                  }}
-                  className="flex-1 min-h-[42px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-semibold"
-                >
-                  Cambiar Usuario
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsNavDrawerOpen(false);
-                    handleLockSession();
-                  }}
-                  className="min-h-[42px] px-3 rounded-xl bg-[#e05252]/20 hover:bg-[#e05252] text-[#e05252] hover:text-white text-xs font-semibold transition-colors"
-                >
-                  Bloquear
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Device Connection & Sync Manager Modal */}
       <DeviceSyncModal
@@ -4228,28 +4360,24 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           : scopedModifiers;
         const appliedCount = Object.values(activeSelection).filter(Boolean).length;
 
-        const closeModal = () => {
-          setModifierModalProduct(null);
-          setSelectedModifiers({});
-          setEditingCartItemIndex(null);
-          setModifierSearch('');
-          setEditingModOptionId(null);
-          setConfirmDeleteModId(null);
-          setCustomModError('');
-          setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
-          setShowCustomScopePicker(false);
-          setShowAllCatalogModifiers(false);
-        };
-
         return (
-          <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-            <div className="ios-glass-modal w-full max-w-lg rounded-[28px] p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto">
+          <div
+            onClick={closeModifiersModal}
+            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modifiers-modal-title"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="ios-glass-modal w-full max-w-lg rounded-[28px] p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto"
+            >
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
                 <div>
-                  <h3 className="font-serif font-bold text-xl text-white tracking-[-0.02em]">
+                  <h3 id="modifiers-modal-title" className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
                     {modalTitle}
                   </h3>
-                  <p className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5 tabular-nums">
+                  <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5 tabular-nums">
                     Base: {formatMoney(basePrice)} · Extras ({appliedCount}): +{formatMoney(extraCents)} ·{' '}
                     <strong className="text-[#e8d090]">
                       Total{editingItem ? ' unitario' : ''}: {formatMoney(basePrice + extraCents)}
@@ -4258,7 +4386,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
                 <button
                   type="button"
-                  onClick={closeModal}
+                  onClick={closeModifiersModal}
                   aria-label="Cerrar modal de modificadores"
                   className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.72)] hover:text-white transition-colors"
                 >
@@ -4298,9 +4426,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               setActiveSelection((prev) => ({ ...prev, [m.id]: false }))
                             }
                             aria-label={`Quitar ${m.name}`}
-                            className="w-4 h-4 rounded-full bg-black/15 hover:bg-black/30 flex items-center justify-center"
+                            className="w-6 h-6 rounded-full bg-black/15 hover:bg-black/30 flex items-center justify-center"
                           >
-                            <X className="w-2.5 h-2.5" />
+                            <X className="w-3 h-3" />
                           </button>
                         </span>
                       ))}
@@ -4310,7 +4438,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <label className="block text-xs font-bold text-[#c8a84b] uppercase tracking-wider">
+                  <label htmlFor="pos-mod-search" className="block text-xs font-bold text-[#c8a84b] uppercase tracking-wider">
                     Modificadores aplicables ({visibleModifiers.length})
                   </label>
                   <div className="flex items-center gap-2">
@@ -4327,7 +4455,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         </span>
                       </button>
                     )}
-                    <span className="text-[11px] text-[rgba(240,230,211,0.55)]">
+                    <span className="text-[11px] text-[rgba(240,230,211,0.68)]">
                       Sincronizado
                     </span>
                   </div>
@@ -4336,20 +4464,20 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 {/* Search modifiers */}
                 <div className="relative">
                   <input
+                    id="pos-mod-search"
                     type="text"
                     value={modifierSearch}
                     onChange={(e) => setModifierSearch(e.target.value)}
                     placeholder="Buscar modificador (ej. queso, salsa, término)..."
-                    aria-label="Buscar modificador"
-                    className="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                    className="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-[#c8a84b]"
                   />
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[rgba(240,230,211,0.5)]" />
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[rgba(240,230,211,0.62)]" />
                   {modifierSearch && (
                     <button
                       type="button"
                       onClick={() => setModifierSearch('')}
                       aria-label="Limpiar búsqueda de modificadores"
-                      className="absolute right-2 top-1.5 w-6 h-6 rounded-lg flex items-center justify-center text-[rgba(240,230,211,0.6)] hover:text-white"
+                      className="absolute right-2 top-1.5 w-6 h-6 rounded-lg flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -4358,7 +4486,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
                 <div className="grid grid-cols-1 gap-2 max-h-60 overflow-y-auto pr-1">
                   {visibleModifiers.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-[rgba(240,230,211,0.5)] space-y-2">
+                    <div className="py-6 text-center text-xs text-[rgba(240,230,211,0.68)] space-y-2">
                       <p>
                         {modifierSearch
                           ? `No hay modificadores que coincidan con "${modifierSearch}".`
@@ -4461,10 +4589,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       return (
                         <div
                           key={mod.id}
-                          className={`w-full min-h-[42px] px-3 py-1.5 rounded-2xl border text-xs flex items-center justify-between gap-2 transition-all ${
+                          className={`w-full min-h-[42px] px-3 py-1.5 rounded-2xl border text-xs flex items-center justify-between gap-2 transition-colors ${
                             isSelected
                               ? 'bg-[#c8a84b]/20 border-[#c8a84b] text-white'
-                              : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.82)] hover:bg-white/[0.08]'
+                              : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.85)] hover:bg-white/[0.08]'
                           }`}
                         >
                           <button
@@ -4476,13 +4604,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           >
                             <span className="flex items-center gap-2 min-w-0">
                               <span
-                                className={`w-4 h-4 rounded-md border flex items-center justify-center text-[10px] shrink-0 ${
+                                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
                                   isSelected
                                     ? 'bg-[#c8a84b] border-[#c8a84b] text-[#0a0a0b] font-bold'
                                     : 'border-white/30'
                                 }`}
                               >
-                                {isSelected ? '✓' : ''}
+                                {isSelected && <Check className="w-3 h-3" />}
                               </span>
                               <span className="font-semibold truncate">{mod.name}</span>
                               <span
@@ -4710,7 +4838,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <div className="flex gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={closeModal}
+                  onClick={closeModifiersModal}
                   className="flex-1 min-h-[44px] rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-white font-bold text-xs"
                 >
                   Cancelar
@@ -4735,7 +4863,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       });
                       notify(`Modificadores actualizados para ${editingItem.name}`, 'info');
                     }
-                    closeModal();
+                    closeModifiersModal();
                   }}
                   className="flex-1 min-h-[44px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs uppercase tracking-wider"
                 >
@@ -4749,14 +4877,23 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
       {/* Manual Off-Menu Item Modal */}
       {manualItemModalOpen && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left">
+        <div
+          onClick={() => setManualItemModalOpen(false)}
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="manual-item-modal-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left"
+          >
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div>
-                <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">
+                <h3 id="manual-item-modal-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">
                   Agregar Artículo Manual
                 </h3>
-                <p className="text-xs text-[rgba(240,230,211,0.62)]">
+                <p className="text-xs text-[rgba(240,230,211,0.68)]">
                   Captura un platillo especial, descorche o cargo fuera de carta.
                 </p>
               </div>
@@ -4764,7 +4901,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 type="button"
                 onClick={() => setManualItemModalOpen(false)}
                 aria-label="Cerrar artículo manual"
-                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white"
+                className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white"
               >
                 <X className="w-4 h-4" />
               </button>

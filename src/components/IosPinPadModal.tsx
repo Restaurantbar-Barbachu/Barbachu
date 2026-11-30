@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Delete, Lock, ShieldCheck, X } from 'lucide-react';
 import type { PosUser } from '../types';
 import { sharedPinRateLimiter } from '../utils/pinSecurity';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface IosPinPadModalProps {
   open: boolean;
@@ -63,29 +64,9 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
 
   const isLocked = lockRemainingSec > 0;
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (verifying) return;
-      if (e.key >= '0' && e.key <= '9') {
-        void handleDigit(e.key);
-      } else if (e.key === 'Backspace') {
-        if (!isLocked) {
-          setPin((p) => p.slice(0, -1));
-          setErrorMsg(null);
-        }
-      } else if (e.key === 'Escape' && allowCancel && onCancel) {
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, pin, selectedUser, allowCancel, verifying, isLocked]);
+  useDialogA11y(open, allowCancel ? onCancel : undefined);
 
-  if (!open) return null;
-
-  const handleDigit = async (digit: string) => {
+  const handleDigit = useCallback(async (digit: string) => {
     if (verifying || isLocked || pin.length >= 4) return;
     const nextPin = pin + digit;
     setPin(nextPin);
@@ -130,18 +111,43 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
         setVerifying(false);
       }
     }
-  };
+  }, [isLocked, onSuccess, onValidatePin, pin, rlScope, selectedUser, verifying]);
 
-  const handleBackspace = () => {
+  const handleBackspace = useCallback(() => {
     if (verifying || isLocked) return;
     setPin((p) => p.slice(0, -1));
     setErrorMsg(null);
-  };
+  }, [isLocked, verifying]);
+
+  const keyStateRef = useRef({ handleDigit, handleBackspace, verifying });
+  keyStateRef.current = { handleDigit, handleBackspace, verifying };
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      const { handleDigit: digitFn, handleBackspace: backFn, verifying: busy } = keyStateRef.current;
+      if (busy) return;
+      if (e.key >= '0' && e.key <= '9') {
+        void digitFn(e.key);
+      } else if (e.key === 'Backspace') {
+        backFn();
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open]);
+
+  if (!open) return null;
 
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
-    <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div
+      className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ios-pin-modal-title"
+    >
       <div className="w-full max-w-[368px] ios-glass-modal p-6 space-y-5 text-center">
         <div className="flex items-center justify-between">
           <div className="w-10 h-10 rounded-full bg-[#c8a84b]/15 border border-[#c8a84b]/35 flex items-center justify-center text-[#e8d090]">
@@ -152,7 +158,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
               type="button"
               onClick={onCancel}
               aria-label={cancelLabel}
-              className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.72)] hover:text-white transition-colors"
+              className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.75)] hover:text-white transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -162,18 +168,24 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
         </div>
 
         <div className="space-y-1">
-          <h3 className="font-serif font-bold text-xl text-white tracking-[-0.02em]">{title}</h3>
+          <h3 id="ios-pin-modal-title" className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
+            {title}
+          </h3>
           {subtitle && (
-            <p className="text-xs text-[rgba(240,230,211,0.68)] leading-relaxed">{subtitle}</p>
+            <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">{subtitle}</p>
           )}
         </div>
 
         {users && users.length > 0 && onSelectUser && (
           <div className="text-left">
-            <label className="block text-xs uppercase tracking-wider font-semibold text-[rgba(240,230,211,0.6)] mb-1.5 pl-1">
+            <label
+              htmlFor="ios-pin-operator-select"
+              className="block text-xs uppercase tracking-wider font-semibold text-[rgba(240,230,211,0.68)] mb-1.5 pl-1"
+            >
               Operador
             </label>
             <select
+              id="ios-pin-operator-select"
               value={selectedUser?.id || ''}
               disabled={verifying}
               onChange={(e) => {
@@ -184,7 +196,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
                   setErrorMsg(null);
                 }
               }}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-sm text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-sm text-white font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
             >
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -203,7 +215,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
               return (
                 <div
                   key={idx}
-                  className={`w-3.5 h-3.5 rounded-full transition-all duration-150 border ${
+                  className={`w-3.5 h-3.5 rounded-full transition-[transform,background-color,border-color] duration-150 border ${
                     errorMsg || isLocked
                       ? 'border-[#e05252] bg-[#e05252]/40 scale-105'
                       : filled
@@ -215,7 +227,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
             })}
           </div>
           {isLocked ? (
-            <p className="text-xs font-semibold text-[#e05252] min-h-[16px]">
+            <p className="text-xs font-semibold text-[#e05252] min-h-[16px] tabular-nums">
               Bloqueado temporalmente · Espera {lockRemainingSec}s
             </p>
           ) : verifying ? (
@@ -223,7 +235,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
           ) : errorMsg ? (
             <p className="text-xs font-semibold text-[#e05252] min-h-[16px]">{errorMsg}</p>
           ) : (
-            <p className="text-xs text-[rgba(240,230,211,0.5)] min-h-[16px]">
+            <p className="text-xs text-[rgba(240,230,211,0.66)] min-h-[16px]">
               Ingresa tu código de 4 dígitos
             </p>
           )}
@@ -237,7 +249,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
               type="button"
               disabled={verifying || isLocked}
               onClick={() => void handleDigit(digit)}
-              className="w-16 h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 disabled:opacity-40 border border-white/10 text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-all"
+              className="w-16 h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 disabled:opacity-40 border border-white/10 text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
             >
               {digit}
             </button>
@@ -247,7 +259,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
             <button
               type="button"
               onClick={onCancel}
-              className="w-16 h-16 rounded-full text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white active:scale-95 flex items-center justify-center transition-all"
+              className="w-16 h-16 rounded-full text-xs font-semibold text-[rgba(240,230,211,0.75)] hover:text-white active:scale-95 flex items-center justify-center transition-[color,transform] duration-150"
             >
               {cancelLabel}
             </button>
@@ -259,7 +271,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
             type="button"
             disabled={verifying || isLocked}
             onClick={() => void handleDigit('0')}
-            className="w-16 h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 disabled:opacity-40 border border-white/10 text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-all"
+            className="w-16 h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 disabled:opacity-40 border border-white/10 text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
           >
             0
           </button>
@@ -269,7 +281,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
             disabled={verifying || isLocked}
             onClick={handleBackspace}
             aria-label="Borrar dígito"
-            className="w-16 h-16 rounded-full text-[rgba(240,230,211,0.72)] hover:text-white active:scale-95 disabled:opacity-40 flex items-center justify-center transition-all"
+            className="w-16 h-16 rounded-full text-[rgba(240,230,211,0.75)] hover:text-white active:scale-95 disabled:opacity-40 flex items-center justify-center transition-[color,transform] duration-150"
           >
             <Delete className="w-5 h-5" />
           </button>

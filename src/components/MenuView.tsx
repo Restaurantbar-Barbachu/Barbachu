@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { RESTAURANT_MENU_SECTIONS } from '../data/restaurantMenu';
 import { MenuItemData, SoftProduct } from '../types';
 import { BarbachuLogo } from './BarbachuLogo';
 import { subscribePublicMenuProducts } from '../lib/firestoreSync';
 import { PWAInstallButton } from './PwaControls';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   buildSyncedMenuSections,
   buildWhatsAppOrderUrl,
@@ -40,6 +41,8 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   const headerRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y(Boolean(selectedItem), () => setSelectedItem(null));
 
   useEffect(() => {
     const unsub = subscribePublicMenuProducts((products) => {
@@ -130,7 +133,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
       {/* Top Banner & Quick Switcher */}
       <header
         ref={headerRef}
-        className="min-h-[58px] bg-[#161618]/85 backdrop-blur-2xl backdrop-saturate-[180%] border-b border-white/[0.08] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs sticky top-0 z-40"
+        className="min-h-[52px] sm:min-h-[56px] bg-[#161618]/85 backdrop-blur-2xl backdrop-saturate-[180%] border-b border-white/[0.08] px-3 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2 text-xs sticky top-0 z-40"
       >
         <span className="text-[#e8d090] font-semibold tracking-wide flex items-center gap-2 min-w-0 flex-1">
           <BarbachuLogo className="w-4 h-4 shrink-0" />
@@ -145,7 +148,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
               type="button"
               onClick={onSwitchToPos}
               aria-label="Acceso Personal (POS)"
-              className="min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[#e8d090] border border-white/15 font-semibold transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[#e8d090] border border-white/15 font-semibold transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <span className="sm:hidden">POS</span>
               <span className="hidden sm:inline">Acceso Personal (POS)</span>
@@ -160,7 +163,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
           <div className="flex justify-center mb-4">
             <BarbachuLogo className="w-24 sm:w-28 h-auto drop-shadow-[0_0_24px_rgba(240,230,211,0.18)]" />
           </div>
-          <h1 className="font-serif font-bold text-4xl sm:text-5xl uppercase tracking-tight text-[#f0e6d3]">
+          <h1 className="font-serif font-bold text-4xl sm:text-5xl uppercase tracking-tight text-[#f0e6d3] text-balance">
             Barbachu
           </h1>
           <p className="tag text-[#c8a84b] font-semibold text-xs tracking-widest uppercase mt-2">
@@ -176,10 +179,10 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         {/* Sticky Nav Bar */}
         <nav
           ref={navRef}
-          className={`bar sticky top-[58px] z-30 flex gap-2 overflow-x-auto no-scrollbar transition-all duration-200 -mx-4 px-4 ${
+          className={`bar sticky top-[52px] sm:top-[56px] z-30 flex gap-2 overflow-x-auto no-scrollbar transition-[background-color,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] -mx-4 px-4 ${
             isBarStuck
-              ? 'stuck py-2.5 bg-[#161618]/85 backdrop-blur-2xl backdrop-saturate-[180%] shadow-[0_8px_24px_rgba(0,0,0,0.4)] border-b border-white/[0.08]'
-              : 'py-2'
+              ? 'stuck py-2 bg-[#161618]/88 backdrop-blur-2xl backdrop-saturate-[180%] shadow-[0_8px_24px_rgba(0,0,0,0.4)] border-b border-white/[0.08]'
+              : 'py-1.5'
           }`}
           aria-label="Secciones del menú"
         >
@@ -192,10 +195,10 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
               aria-controls={chip.id}
               aria-current={activeChip === chip.id ? 'true' : undefined}
               onClick={() => handleScrollToSection(chip.id)}
-              className={`chip flex-none min-h-[40px] px-4 rounded-full text-xs font-semibold tracking-wide transition-all duration-150 active:scale-95 border whitespace-nowrap ${
+              className={`chip flex-none min-h-[40px] px-4 rounded-full text-xs font-semibold tracking-wide transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 border whitespace-nowrap ${
                 activeChip === chip.id
                   ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b] font-bold shadow-md'
-                  : 'bg-[#161618]/90 text-[rgba(240,230,211,0.72)] border-white/10 hover:border-[#c8a84b]/60 hover:text-[#f0e6d3]'
+                  : 'bg-[#161618]/90 text-[rgba(240,230,211,0.74)] border-white/10 hover:border-[#c8a84b]/60 hover:text-[#f0e6d3]'
               }`}
             >
               <span>{chip.label}</span>
@@ -208,54 +211,44 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
           {menuSections.map((sec) => (
             <section key={sec.id} id={sec.id} className="sec scroll-mt-[138px]">
               {sec.part && (
-                <p className="part font-serif font-bold text-2xl sm:text-3xl text-[#c8a84b] mb-3 tracking-tight">
+                <p className="part font-serif font-bold text-2xl sm:text-3xl text-[#c8a84b] mb-3 tracking-tight text-balance">
                   {sec.part}
                 </p>
               )}
 
               {sec.id !== 'espec' && (
-                <h2 className="font-serif font-bold text-xl sm:text-2xl text-[#f0e6d3] mb-1">
+                <h2 className="font-serif font-bold text-xl sm:text-2xl text-[#f0e6d3] mb-1 text-balance">
                   {sec.title}
                 </h2>
               )}
 
               {sec.note && (
-                <p className="text-xs text-[rgba(240,230,211,0.72)] mb-3">{sec.note}</p>
+                <p className="text-xs text-[rgba(240,230,211,0.74)] mb-3">{sec.note}</p>
               )}
 
               {/* Especialidades Horizontal Strip */}
               {sec.id === 'espec' && (
                 <div className="strip flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2 -mx-4 px-4">
-                  {sec.items.map((item, itemIdx) => (
-                    <motion.button
+                  {sec.items.map((item) => (
+                    <button
                       key={item.id}
                       type="button"
                       onClick={() => setSelectedItem(item)}
-                      initial={{ opacity: 0, y: 14, scale: 0.97 }}
-                      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                      viewport={{ once: true, amount: 0.15 }}
-                      whileTap={{ scale: 0.96 }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 420,
-                        damping: 32,
-                        delay: Math.min(itemIdx * 0.04, 0.2),
-                      }}
-                      className="card flex-none w-[224px] min-h-[168px] snap-start text-left p-4 rounded-[22px] bg-gradient-to-br from-[#c8a84b]/15 via-[#161618]/90 to-[#121215] border border-white/15 hover:border-[#c8a84b]/70 transition-colors duration-150 shadow-[0_8px_24px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)] group"
+                      className="card flex-none w-[224px] min-h-[168px] snap-start text-left p-4 rounded-[22px] bg-gradient-to-br from-[#c8a84b]/15 via-[#161618]/90 to-[#121215] border border-white/15 hover:border-[#c8a84b]/70 active:scale-[0.97] transition-[border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-[0_8px_24px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)] group"
                     >
                       <span className="c-ico text-2xl block mb-2">{item.icon}</span>
-                      <strong className="c-name block font-serif font-bold text-base text-[#f0e6d3] group-hover:text-[#c8a84b] transition-colors tracking-[-0.01em]">
+                      <strong className="c-name block font-serif font-bold text-base text-[#f0e6d3] group-hover:text-[#c8a84b] transition-colors tracking-[-0.01em] text-balance">
                         {item.name}
                       </strong>
                       <span className="c-price block font-semibold text-sm text-[#e8d090] mt-1 tabular-nums">
                         {item.price}
                       </span>
                       {item.desc && (
-                        <span className="c-desc block text-xs text-[rgba(240,230,211,0.72)] mt-1.5 leading-snug">
+                        <span className="c-desc block text-xs text-[rgba(240,230,211,0.74)] mt-1.5 leading-snug">
                           {item.desc}
                         </span>
                       )}
-                    </motion.button>
+                    </button>
                   ))}
                 </div>
               )}
@@ -274,29 +267,19 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
               {/* Standard Vertical List Items */}
               {sec.items.length > 0 && sec.id !== 'espec' && (
                 <div className="list mt-3 bg-[#161618]/85 backdrop-blur-xl border border-white/10 rounded-[22px] divide-y divide-white/[0.07] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-                  {sec.items.map((item, itemIdx) => (
-                    <motion.button
+                  {sec.items.map((item) => (
+                    <button
                       key={item.id}
                       type="button"
                       onClick={() => setSelectedItem(item)}
-                      initial={{ opacity: 0, y: 12 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true, amount: 0.1 }}
-                      whileTap={{ scale: 0.99 }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 440,
-                        damping: 34,
-                        delay: Math.min(itemIdx * 0.02, 0.12),
-                      }}
-                      className="row w-full min-h-[56px] flex items-center justify-between px-4 py-3.5 text-left hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors"
+                      className="row w-full min-h-[56px] flex items-center justify-between px-4 py-3.5 text-left hover:bg-white/[0.04] active:bg-white/[0.08] active:scale-[0.99] transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
                     >
                       <div className="pr-4">
                         <span className="r-name block font-medium text-[15px] text-[#f0e6d3] leading-snug">
                           {item.name}
                         </span>
                         {item.sub && (
-                          <span className="r-sub block text-xs text-[rgba(240,230,211,0.7)] mt-0.5">
+                          <span className="r-sub block text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
                             {item.sub}
                           </span>
                         )}
@@ -304,7 +287,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                       <span className="r-price flex-none font-bold text-sm text-[#e8d090] tabular-nums">
                         {item.price}
                       </span>
-                    </motion.button>
+                    </button>
                   ))}
                 </div>
               )}
@@ -314,38 +297,28 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                 <div className="space-y-6 mt-3">
                   {sec.subcategories.map((sub, idx) => (
                     <div key={idx}>
-                      <p className="cap text-xs uppercase tracking-[0.06em] font-bold text-[rgba(240,230,211,0.72)] mb-1.5 px-1">
+                      <p className="cap text-xs uppercase tracking-[0.06em] font-bold text-[rgba(240,230,211,0.74)] mb-1.5 px-1">
                         {sub.caption}
                       </p>
                       {sub.description && (
-                        <p className="desc text-xs text-[rgba(240,230,211,0.7)] mb-2 px-1">
+                        <p className="desc text-xs text-[rgba(240,230,211,0.72)] mb-2 px-1">
                           {sub.description}
                         </p>
                       )}
                       <div className="list bg-[#161618]/85 backdrop-blur-xl border border-white/10 rounded-[22px] divide-y divide-white/[0.07] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-                        {sub.items.map((item, subItemIdx) => (
-                          <motion.button
+                        {sub.items.map((item) => (
+                          <button
                             key={item.id}
                             type="button"
                             onClick={() => setSelectedItem(item)}
-                            initial={{ opacity: 0, y: 12 }}
-                            whileInView={{ opacity: 1, y: 0 }}
-                            viewport={{ once: true, amount: 0.1 }}
-                            whileTap={{ scale: 0.99 }}
-                            transition={{
-                              type: 'spring',
-                              stiffness: 440,
-                              damping: 34,
-                              delay: Math.min(subItemIdx * 0.02, 0.12),
-                            }}
-                            className="row w-full min-h-[56px] flex items-center justify-between px-4 py-3.5 text-left hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors"
+                            className="row w-full min-h-[56px] flex items-center justify-between px-4 py-3.5 text-left hover:bg-white/[0.04] active:bg-white/[0.08] active:scale-[0.99] transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
                           >
                             <div className="pr-4">
                               <span className="r-name block font-medium text-[15px] text-[#f0e6d3] leading-snug">
                                 {item.name}
                               </span>
                               {item.sub && (
-                                <span className="r-sub block text-xs text-[rgba(240,230,211,0.7)] mt-0.5">
+                                <span className="r-sub block text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
                                   {item.sub}
                                 </span>
                               )}
@@ -353,7 +326,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                             <span className="r-price flex-none font-bold text-sm text-[#e8d090] tabular-nums">
                               {item.price}
                             </span>
-                          </motion.button>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -361,22 +334,23 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                 </div>
               )}
 
-              {/* Michelada Flavors Pill List */}
+              {/* Michelada Flavors Editorial List */}
               {sec.id === 'sec-mich' && (
                 <div className="mt-5">
-                  <p className="cap text-xs uppercase tracking-wider font-bold text-[rgba(240,230,211,0.72)] mb-2 px-1">
+                  <p className="cap text-xs uppercase tracking-[0.08em] font-bold text-[rgba(240,230,211,0.74)] mb-2 px-1">
                     Sabores disponibles
                   </p>
-                  <div className="flav flex flex-wrap gap-2 p-3 bg-[#161618] border border-[rgba(240,230,211,0.1)] rounded-2xl">
+                  <ul className="flav flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3.5 bg-[#161618]/85 border border-[rgba(240,230,211,0.1)] rounded-[18px]">
                     {['Clamato', 'Mango', 'Durazno', 'Piña', 'Tamarindo'].map((flavor) => (
-                      <span
+                      <li
                         key={flavor}
-                        className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[rgba(200,168,75,0.12)] text-[#c8a84b] border border-[rgba(200,168,75,0.28)]"
+                        className="inline-flex items-center gap-2 text-xs font-semibold text-[#e8d090]"
                       >
-                        {flavor}
-                      </span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#c8a84b]" aria-hidden="true" />
+                        <span>{flavor}</span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </div>
               )}
             </section>
@@ -386,12 +360,12 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         {/* Footer */}
         <footer className="mt-16 pt-8 border-t border-[rgba(240,230,211,0.1)] text-center text-xs text-[rgba(240,230,211,0.72)]">
           <p className="font-medium text-[#f0e6d3]">Poza Rica #4984, San Pedrito</p>
-          <div className="flex items-center justify-center gap-6 mt-3">
+          <div className="flex items-center justify-center gap-3 mt-3">
             <a
               href="https://www.instagram.com/barbachu__oficial/"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#c8a84b] hover:underline py-2"
+              className="text-[#c8a84b] hover:underline min-h-[44px] inline-flex items-center px-3 rounded-xl"
             >
               Instagram
             </a>
@@ -399,12 +373,12 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
               href="https://www.facebook.com/share/1JYTVujzkT/?mibextid=wwXIfr"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#c8a84b] hover:underline py-2"
+              className="text-[#c8a84b] hover:underline min-h-[44px] inline-flex items-center px-3 rounded-xl"
             >
               Facebook
             </a>
           </div>
-          <p className="mt-4 text-[#8b8b94]">
+          <p className="mt-3 text-[rgba(240,230,211,0.68)]">
             Barbachu © Restaurante Bar. Todos los derechos reservados.
           </p>
         </footer>
@@ -425,61 +399,91 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
       </a>
 
       {/* Apple Frosted-Glass Bottom Sheet / Modal */}
-      {selectedItem &&
-        typeof document !== 'undefined' &&
+      {typeof document !== 'undefined' &&
         createPortal(
-          <div
-            className="fixed inset-0 z-[100] ios-scrim flex items-end sm:items-center justify-center p-0 sm:p-4"
-            onClick={() => setSelectedItem(null)}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div
-              className="w-full sm:max-w-md ios-glass-modal rounded-b-none sm:rounded-[28px] p-6 pb-[calc(24px+env(safe-area-inset-bottom,0px))] sm:pb-6 text-left max-h-[90dvh] overflow-y-auto"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="w-9 h-[5px] rounded-full bg-white/25 mx-auto mb-5 sm:hidden" />
-              {selectedItem.icon && (
-                <span className="text-3xl block mb-2">{selectedItem.icon}</span>
-              )}
-              <h2 className="font-serif font-bold text-2xl text-[#f0e6d3] tracking-[-0.02em] text-balance">
-                {selectedItem.name}
-              </h2>
-              <p className="font-semibold text-xl text-[#e8d090] mt-1 tabular-nums">
-                {selectedItem.price}
-              </p>
-              <p className="text-xs text-[rgba(240,230,211,0.68)] uppercase tracking-[0.06em] font-semibold mt-2">
-                {selectedItem.group}
-              </p>
-              {selectedItem.sub && (
-                <p className="text-sm text-[#f0e6d3] mt-2 leading-relaxed">
-                  {selectedItem.sub}
-                </p>
-              )}
-              {selectedItem.desc && (
-                <p className="text-sm text-[rgba(240,230,211,0.72)] mt-1 leading-relaxed">
-                  {selectedItem.desc}
-                </p>
-              )}
-
-              <a
-                href={getWhatsAppUrl(selectedItem)}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-                className="mt-6 w-full min-h-[52px] rounded-2xl bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] font-bold text-sm flex items-center justify-center gap-2 transition-all duration-150 shadow-lg"
-              >
-                Pedir por WhatsApp
-              </a>
-
-              <button
-                type="button"
+          <AnimatePresence>
+            {selectedItem && (
+              <motion.div
+                key="menu-item-sheet-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="fixed inset-0 z-[100] ios-scrim flex items-end sm:items-center justify-center p-0 sm:p-4"
                 onClick={() => setSelectedItem(null)}
-                className="mt-2.5 w-full min-h-[46px] rounded-2xl text-sm font-semibold text-[rgba(240,230,211,0.75)] hover:bg-white/[0.06] active:scale-[0.98] transition-all duration-150"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="menu-item-sheet-title"
               >
-                Cerrar
-              </button>
-            </div>
-          </div>,
+                <motion.div
+                  key={selectedItem.id}
+                  initial={{ opacity: 0, y: 48 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 36 }}
+                  transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+                  drag="y"
+                  dragConstraints={{ top: 0, bottom: 0 }}
+                  dragElastic={{ top: 0, bottom: 0.45 }}
+                  onDragEnd={(_event, info) => {
+                    if (info.offset.y > 90 || info.velocity.y > 500) {
+                      setSelectedItem(null);
+                    }
+                  }}
+                  className="w-full sm:max-w-md ios-glass-modal rounded-b-none sm:rounded-[28px] p-6 pb-[calc(24px+env(safe-area-inset-bottom,0px))] sm:pb-6 text-left max-h-[90dvh] overflow-y-auto"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div
+                    className="w-9 h-[5px] rounded-full bg-white/25 mx-auto mb-5 sm:hidden"
+                    aria-hidden="true"
+                  />
+                  {selectedItem.icon && (
+                    <span className="text-3xl block mb-2" aria-hidden="true">
+                      {selectedItem.icon}
+                    </span>
+                  )}
+                  <h2
+                    id="menu-item-sheet-title"
+                    className="font-serif font-bold text-2xl text-[#f0e6d3] tracking-[-0.02em] text-balance"
+                  >
+                    {selectedItem.name}
+                  </h2>
+                  <p className="font-semibold text-xl text-[#e8d090] mt-1 tabular-nums">
+                    {selectedItem.price}
+                  </p>
+                  <p className="text-xs text-[rgba(240,230,211,0.72)] uppercase tracking-[0.06em] font-semibold mt-2">
+                    {selectedItem.group}
+                  </p>
+                  {selectedItem.sub && (
+                    <p className="text-sm text-[#f0e6d3] mt-2 leading-relaxed">
+                      {selectedItem.sub}
+                    </p>
+                  )}
+                  {selectedItem.desc && (
+                    <p className="text-sm text-[rgba(240,230,211,0.75)] mt-1 leading-relaxed">
+                      {selectedItem.desc}
+                    </p>
+                  )}
+
+                  <a
+                    href={getWhatsAppUrl(selectedItem)}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="mt-6 w-full min-h-[52px] rounded-2xl bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] font-bold text-sm flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg"
+                  >
+                    Pedir por WhatsApp
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedItem(null)}
+                    className="mt-2.5 w-full min-h-[46px] rounded-2xl text-sm font-semibold text-[rgba(240,230,211,0.78)] hover:bg-white/[0.06] active:scale-[0.98] transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                  >
+                    Cerrar
+                  </button>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
           document.body
         )}
     </div>

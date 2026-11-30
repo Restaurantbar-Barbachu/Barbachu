@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   Area,
   AreaChart,
@@ -101,7 +100,7 @@ const InventoryTooltip = ({
   return (
     <div className="rounded-2xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
       <div className="font-semibold text-white">{item.fullName}</div>
-      <div className="text-[rgba(240,230,211,0.65)]">
+      <div className="text-[rgba(240,230,211,0.68)]">
         {item.categoria} · Estado: <strong className={meta.textClass}>{meta.label}</strong>
       </div>
       <div className="font-mono text-white tabular-nums pt-0.5">
@@ -139,11 +138,8 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
   );
 
   return (
-    <motion.section
+    <section
       aria-label="Panel de control de ventas e inventario"
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ type: 'spring', stiffness: 360, damping: 30 }}
       className="grid grid-cols-1 xl:grid-cols-12 gap-6"
     >
       {/* Left: Sales Trends Chart */}
@@ -154,7 +150,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
               <TrendingUp className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                 Tendencia de Ventas
               </h3>
               <p className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums">
@@ -199,7 +195,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           {!hasAnySales ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-6 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 gap-3">
               <p className="text-sm font-semibold text-white">Sin ventas registradas en este periodo</p>
-              <p className="text-xs text-[rgba(240,230,211,0.62)] max-w-sm">
+              <p className="text-xs text-[rgba(240,230,211,0.68)] max-w-sm">
                 Las curvas de ingresos aparecerán automáticamente al cerrar tu primera cuenta en Caja.
               </p>
               {canViewPos && (
@@ -274,10 +270,10 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
               <Package className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                 Niveles de Inventario Actuales
               </h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums">
+              <p className="text-xs text-[rgba(240,230,211,0.72)] tabular-nums">
                 {inventoryMetrics.totalItems} insumos · {inventoryMetrics.criticalCount} críticos ·{' '}
                 {inventoryMetrics.lowCount} bajos · Valor{' '}
                 {formatMoney(Math.round(inventoryMetrics.totalValuation * 100))}
@@ -300,7 +296,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           {inventoryMetrics.chartItems.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-6 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 gap-3">
               <p className="text-sm font-semibold text-white">Sin insumos registrados en inventario</p>
-              <p className="text-xs text-[rgba(240,230,211,0.62)] max-w-sm">
+              <p className="text-xs text-[rgba(240,230,211,0.68)] max-w-sm">
                 Registra insumos y existencias mínimas para monitorear alertas de resurtido aquí.
               </p>
               {canViewInventory && (
@@ -363,9 +359,9 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
               Óptimo ({inventoryMetrics.healthyCount})
             </span>
           </div>
-          <span className="text-[rgba(240,230,211,0.55)]">Prioridad de resurtido</span>
+          <span className="text-[rgba(240,230,211,0.68)]">Prioridad de resurtido</span>
         </div>
       </div>
-    </motion.section>
+    </section>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   BookOpen,
@@ -17,6 +17,7 @@ import {
   fsVerifyEmployeePinFromFirestore,
 } from '../lib/firestoreSync';
 import { sharedPinRateLimiter } from '../utils/pinSecurity';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { BarbachuLogo } from './BarbachuLogo';
 
 export type PosViewRoute =
@@ -114,6 +115,8 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [lockRemainingSec, setLockRemainingSec] = useState<number>(0);
 
+  useDialogA11y(true, mode === 'switch' ? onCancel : undefined);
+
   const filteredUsers = useMemo(() => {
     const list = users || [];
     if (roleFilter === 'todos') return list;
@@ -178,7 +181,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
 
   const isLocked = lockRemainingSec > 0;
 
-  const submitPinAttempt = async (candidatePin: string) => {
+  const submitPinAttempt = useCallback(async (candidatePin: string) => {
     if (!selectedEmployee || verifying) return;
     const preCheck = sharedPinRateLimiter.check(rlScope);
     if (preCheck.blocked) {
@@ -223,9 +226,9 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
     } finally {
       setVerifying(false);
     }
-  };
+  }, [authorizedEmails, firebaseUser, onAuthenticated, rlScope, selectedEmployee, verifying]);
 
-  const handleDigit = (digit: string) => {
+  const handleDigit = useCallback((digit: string) => {
     if (verifying || isLocked || !selectedEmployee || pin.length >= 4) return;
     const nextPin = pin + digit;
     setPin(nextPin);
@@ -233,29 +236,30 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
     if (nextPin.length === 4) {
       void submitPinAttempt(nextPin);
     }
-  };
+  }, [isLocked, pin, selectedEmployee, submitPinAttempt, verifying]);
 
-  const handleBackspace = () => {
+  const handleBackspace = useCallback(() => {
     if (verifying || isLocked) return;
     setPin((p) => p.slice(0, -1));
     setErrorMsg(null);
-  };
+  }, [isLocked, verifying]);
+
+  const keyHandlersRef = useRef({ handleDigit, handleBackspace, verifying });
+  keyHandlersRef.current = { handleDigit, handleBackspace, verifying };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (verifying) return;
+      const { handleDigit: digitFn, handleBackspace: backFn, verifying: busy } = keyHandlersRef.current;
+      if (busy) return;
       if (e.key >= '0' && e.key <= '9') {
-        handleDigit(e.key);
+        digitFn(e.key);
       } else if (e.key === 'Backspace') {
-        handleBackspace();
-      } else if (e.key === 'Escape' && mode === 'switch' && onCancel) {
-        onCancel();
+        backFn();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pin, selectedEmployee?.id, verifying, isLocked, mode]);
+  }, []);
 
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
@@ -272,7 +276,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
       : 'Selecciona tu perfil de Firestore e ingresa tu PIN de 4 dígitos para desbloquear tu área.';
 
   return (
-    <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-3 sm:p-6 overflow-y-auto" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-3 sm:p-6 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="employee-pin-auth-title">
       <div className="w-full max-w-4xl ios-glass-modal p-5 sm:p-7 my-auto space-y-5">
         {/* Top bar */}
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/10">
@@ -285,10 +289,10 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
               )}
             </div>
             <div>
-              <h2 className="font-serif font-bold text-xl sm:text-2xl text-white tracking-[-0.02em]">
+              <h2 id="employee-pin-auth-title" className="font-serif font-bold text-xl sm:text-2xl text-white tracking-[-0.02em] text-balance">
                 {headerTitle}
               </h2>
-              <p className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
+              <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
                 {headerSubtitle}
               </p>
             </div>
@@ -336,10 +340,10 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setRoleFilter(tab.id)}
-                  className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition-[background-color,color] duration-150 whitespace-nowrap ${
                     roleFilter === tab.id
                       ? 'bg-[#c8a84b] text-[#0a0a0b]'
-                      : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                      : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -350,7 +354,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
             {/* Staff Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[320px] overflow-y-auto pr-1">
               {filteredUsers.length === 0 ? (
-                <div className="sm:col-span-2 py-12 text-center text-xs text-[rgba(240,230,211,0.58)] ios-glass-card">
+                <div className="sm:col-span-2 py-12 text-center text-xs text-[rgba(240,230,211,0.68)] ios-glass-card">
                   No hay empleados registrados en este rol dentro de Firestore.
                 </div>
               ) : (
@@ -366,7 +370,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                         setPin('');
                         setErrorMsg(null);
                       }}
-                      className={`min-h-[68px] p-3.5 rounded-[18px] border text-left flex items-center gap-3 transition-all active:scale-[0.985] ${
+                      className={`min-h-[68px] p-3.5 rounded-[18px] border text-left flex items-center gap-3 transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.985] ${
                         isSelected
                           ? 'bg-[#173c34]/80 border-[#c8a84b] shadow-[0_8px_24px_rgba(0,0,0,0.35)]'
                           : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08] hover:border-white/25'
@@ -425,7 +429,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
               <div className="text-base font-bold text-white truncate">
                 {selectedEmployee ? selectedEmployee.name : 'Selecciona empleado'}
               </div>
-              <div className="text-xs text-[rgba(240,230,211,0.58)]">
+              <div className="text-xs text-[rgba(240,230,211,0.68)]">
                 {selectedEmployee ? `${ROLE_LABELS[selectedEmployee.role]} · ${selectedEmployee.area}` : 'Sin perfil'}
               </div>
             </div>
@@ -438,7 +442,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                   return (
                     <div
                       key={idx}
-                      className={`w-3.5 h-3.5 rounded-full transition-all duration-150 border ${
+                      className={`w-3.5 h-3.5 rounded-full transition-[transform,background-color,border-color] duration-150 border ${
                         errorMsg || isLocked
                           ? 'border-[#e05252] bg-[#e05252]/40 scale-105'
                           : filled
@@ -450,7 +454,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                 })}
               </div>
               {isLocked ? (
-                <p className="text-xs font-semibold text-[#e05252] min-h-[18px]">
+                <p className="text-xs font-semibold text-[#e05252] min-h-[18px] tabular-nums">
                   Bloqueado temporalmente · Espera {lockRemainingSec}s
                 </p>
               ) : verifying ? (
@@ -462,7 +466,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                   {errorMsg}
                 </p>
               ) : (
-                <p className="text-xs text-[rgba(240,230,211,0.52)] min-h-[18px]">
+                <p className="text-xs text-[rgba(240,230,211,0.66)] min-h-[18px]">
                   Ingresa tu PIN de 4 dígitos
                 </p>
               )}
@@ -476,7 +480,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                   type="button"
                   disabled={verifying || isLocked || !selectedEmployee}
                   onClick={() => handleDigit(digit)}
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 disabled:opacity-40 border border-white/10 text-xl sm:text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-all"
+                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 disabled:opacity-40 border border-white/10 text-xl sm:text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
                 >
                   {digit}
                 </button>
@@ -489,7 +493,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                   setPin('');
                   setErrorMsg(null);
                 }}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white active:scale-95 disabled:opacity-40 flex items-center justify-center transition-all"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white active:scale-95 disabled:opacity-40 flex items-center justify-center transition-[color,transform] duration-150"
               >
                 Limpiar
               </button>
@@ -498,7 +502,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                 type="button"
                 disabled={verifying || isLocked || !selectedEmployee}
                 onClick={() => handleDigit('0')}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 disabled:opacity-40 border border-white/10 text-xl sm:text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-all"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-95 disabled:opacity-40 border border-white/10 text-xl sm:text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
               >
                 0
               </button>
@@ -508,7 +512,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                 disabled={verifying || isLocked}
                 onClick={handleBackspace}
                 aria-label="Borrar dígito"
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full text-[rgba(240,230,211,0.72)] hover:text-white active:scale-95 disabled:opacity-40 flex items-center justify-center transition-all"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full text-[rgba(240,230,211,0.75)] hover:text-white active:scale-95 disabled:opacity-40 flex items-center justify-center transition-[color,transform] duration-150"
               >
                 <Delete className="w-5 h-5" />
               </button>
@@ -519,7 +523,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
         {/* Footer links for terminal management */}
         {(onSwitchToMenu || onSignOutGoogle) && (
           <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span className="text-[rgba(240,230,211,0.58)] truncate">
+            <span className="text-[rgba(240,230,211,0.68)] truncate">
               Terminal enlazada: <strong className="text-white">{firebaseUser.email}</strong>
             </span>
             <div className="flex items-center gap-2">

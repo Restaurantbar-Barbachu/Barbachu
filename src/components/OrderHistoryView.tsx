@@ -143,12 +143,25 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
       [firebaseUser, onNotify]
     );
 
+    const initialFetchRangeRef = useRef({ from: dateFrom, to: dateTo });
+    initialFetchRangeRef.current = { from: dateFrom, to: dateTo };
+    const fetchedUidRef = useRef<string | null>(null);
+
     // Load closed orders from Firestore when mounting or changing Firebase user
     useEffect(() => {
-      if (!firebaseUser) return;
-      void fetchHistoryBatch({ reset: true, from: dateFrom, to: dateTo });
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [firebaseUser?.uid]);
+      const uid = firebaseUser?.uid;
+      if (!uid) {
+        fetchedUidRef.current = null;
+        return;
+      }
+      if (fetchedUidRef.current === uid) return;
+      fetchedUidRef.current = uid;
+      void fetchHistoryBatch({
+        reset: true,
+        from: initialFetchRangeRef.current.from,
+        to: initialFetchRangeRef.current.to,
+      });
+    }, [firebaseUser?.uid, fetchHistoryBatch]);
 
     const combinedSales = useMemo(
       () => mergePaginatedRecords(state.sales, remoteSales, (s) => s.id),
@@ -410,7 +423,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse tabular-nums">
                   <thead>
-                    <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-[rgba(240,230,211,0.55)]">
+                    <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-[rgba(240,230,211,0.68)]">
                       <th className="py-1.5 pr-3 font-semibold">Cant.</th>
                       <th className="py-1.5 pr-3 font-semibold">Producto</th>
                       <th className="py-1.5 pr-3 font-semibold">Estación</th>
@@ -439,12 +452,12 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                               </div>
                             )}
                             {item.note && (
-                              <div className="text-[11px] text-[rgba(240,230,211,0.62)]">
+                              <div className="text-[11px] text-[rgba(240,230,211,0.68)]">
                                 Nota: {item.note}
                               </div>
                             )}
                           </td>
-                          <td className="py-2 pr-3 text-[11px] uppercase text-[rgba(240,230,211,0.62)] align-top">
+                          <td className="py-2 pr-3 text-[11px] uppercase text-[rgba(240,230,211,0.68)] align-top">
                             {item.station || 'cocina'}
                           </td>
                           <td className="py-2 text-right font-mono font-bold text-[#e8d090] align-top">
@@ -475,10 +488,10 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
               <History className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-serif font-bold text-xl text-white tracking-[-0.02em]">
+              <h3 className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
                 Historial de Pedidos y Tickets
               </h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
+              <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
                 Consulta comandas pasadas y tickets cobrados por fecha o nombre de cliente.
               </p>
             </div>
@@ -489,7 +502,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
               type="button"
               disabled={loadingInitial || !firebaseUser}
               onClick={() => void fetchHistoryBatch({ reset: true, from: dateFrom, to: dateTo })}
-              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-45"
+              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-45 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingInitial ? 'animate-spin' : ''}`} />
               <span>Actualizar nube</span>
@@ -497,7 +510,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
             <button
               type="button"
               onClick={handleExportHistoryCsv}
-              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#173c34] hover:bg-[#28584c] border border-[#c8a84b]/40 text-xs font-bold text-[#e8d090] inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#173c34] hover:bg-[#28584c] border border-[#c8a84b]/40 text-xs font-bold text-[#e8d090] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
               <Download className="w-3.5 h-3.5" /> <span>Exportar CSV</span>
             </button>
@@ -507,37 +520,37 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
         {/* Summary Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
           <div className="p-4 ios-glass-card">
-            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.58)] font-semibold">
+            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold">
               Tickets Encontrados
             </div>
             <div className="text-2xl font-mono font-bold text-white mt-1">
               {summaryStats.count}
             </div>
-            <div className="text-xs text-[rgba(240,230,211,0.62)] mt-0.5">
+            <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
               {summaryStats.paidCount} pagados · {summaryStats.count - summaryStats.paidCount} activos
             </div>
           </div>
 
           <div className="p-4 ios-glass-card">
-            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.58)] font-semibold">
+            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold">
               Monto Acumulado (Filtro)
             </div>
             <div className="text-2xl font-mono font-bold text-[#25d366] mt-1">
               {formatMoney(summaryStats.totalCents)}
             </div>
-            <div className="text-xs text-[rgba(240,230,211,0.62)] mt-0.5">
+            <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
               Suma de resultados visibles
             </div>
           </div>
 
           <div className="p-4 ios-glass-card">
-            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.58)] font-semibold">
+            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold">
               Ticket Promedio
             </div>
             <div className="text-2xl font-mono font-bold text-[#e8d090] mt-1">
               {formatMoney(summaryStats.avgCents)}
             </div>
-            <div className="text-xs text-[rgba(240,230,211,0.62)] mt-0.5">
+            <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
               Por pedido filtrado
             </div>
           </div>
@@ -548,25 +561,25 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
             {/* Customer / Folio Search */}
             <div className="lg:col-span-5 relative">
-              <label className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.58)] font-semibold mb-1">
+              <label htmlFor="history-search-input" className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.68)] font-semibold mb-1">
                 Buscar por Cliente, Folio o Mesero
               </label>
               <div className="relative">
                 <input
+                  id="history-search-input"
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Ej. Juan Pérez, BC-00012, #45, Mesa 3..."
-                  aria-label="Buscar tickets por nombre de cliente o folio"
-                  className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-sm text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                  className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-sm text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
                 />
-                <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-[rgba(240,230,211,0.55)]" />
+                <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-[rgba(240,230,211,0.68)]" />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Limpiar búsqueda"
-                    className="absolute right-2 top-2 w-7 h-7 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.65)] hover:text-white"
+                    className="absolute right-2 top-2 w-7 h-7 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -576,15 +589,15 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
 
             {/* Date From */}
             <div className="sm:col-span-6 lg:col-span-2">
-              <label className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.58)] font-semibold mb-1">
+              <label htmlFor="history-date-from" className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.68)] font-semibold mb-1">
                 Fecha Desde
               </label>
               <div className="relative">
                 <input
+                  id="history-date-from"
                   type="date"
                   value={dateFrom}
                   onChange={(e) => handleDateInputChange('from', e.target.value)}
-                  aria-label="Fecha inicial"
                   className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-xs text-white focus:outline-none focus:border-[#c8a84b] tabular-nums"
                 />
               </div>
@@ -592,27 +605,27 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
 
             {/* Date To */}
             <div className="sm:col-span-6 lg:col-span-2">
-              <label className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.58)] font-semibold mb-1">
+              <label htmlFor="history-date-to" className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.68)] font-semibold mb-1">
                 Fecha Hasta
               </label>
               <input
+                id="history-date-to"
                 type="date"
                 value={dateTo}
                 onChange={(e) => handleDateInputChange('to', e.target.value)}
-                aria-label="Fecha final"
                 className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-xs text-white focus:outline-none focus:border-[#c8a84b] tabular-nums"
               />
             </div>
 
             {/* Service Filter */}
             <div className="lg:col-span-3">
-              <label className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.58)] font-semibold mb-1">
+              <label htmlFor="history-service-filter" className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.68)] font-semibold mb-1">
                 Tipo de Servicio
               </label>
               <select
+                id="history-service-filter"
                 value={serviceFilter}
                 onChange={(e) => setServiceFilter(e.target.value as 'all' | ServiceType)}
-                aria-label="Filtrar por tipo de servicio"
                 className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-xs text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
               >
                 <option value="all">Todos los servicios</option>
@@ -628,7 +641,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
           {/* Date Presets + Status Filter Row */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[rgba(240,230,211,0.58)] mr-1">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[rgba(240,230,211,0.68)] mr-1">
                 <Calendar className="w-3.5 h-3.5 text-[#c8a84b]" /> Rango rápido:
               </span>
               {DATE_PRESETS.map((p) => (
@@ -710,7 +723,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                 <p className="text-sm font-bold text-white">
                   No se encontraron tickets con los filtros actuales
                 </p>
-                <p className="text-xs text-[rgba(240,230,211,0.62)]">
+                <p className="text-xs text-[rgba(240,230,211,0.68)]">
                   Prueba ajustando la fecha o buscando otro nombre de cliente, folio o mesero.
                 </p>
               </div>

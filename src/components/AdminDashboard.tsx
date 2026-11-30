@@ -70,6 +70,7 @@ import {
   normalizeModifierScope,
 } from '../utils/modifiers';
 import { hashPin, isValidFourDigitPin, isWeakDefaultPin, verifyPinSecret } from '../utils/pinSecurity';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface AdminDashboardProps {
   state: FullPosState;
@@ -219,6 +220,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [stationConfig, setStationConfig] = useState<DeviceStation>(
     state.deviceConfig?.station || 'todos'
   );
+
+  useDialogA11y(showAddModal, () => setShowAddModal(false));
+  useDialogA11y(Boolean(editingProduct), () => setEditingProduct(null));
+  useDialogA11y(showAddUserModal, () => {
+    setShowNewUserPin(false);
+    setShowAddUserModal(false);
+  });
+  useDialogA11y(Boolean(editingUser), () => {
+    setShowEditPin(false);
+    setEditingUser(null);
+  });
+  useDialogA11y(Boolean(confirmDeleteUser), () => setConfirmDeleteUser(null));
+  useDialogA11y(Boolean(confirmDeleteProd), () => setConfirmDeleteProd(null));
+  useDialogA11y(confirmCleanupModal, () => setConfirmCleanupModal(false));
+  useDialogA11y(clockModalOpen, () => setClockModalOpen(false));
+  useDialogA11y(Boolean(editingMinStockItem), () => setEditingMinStockItem(null));
   const authorizedEmails = useMemo(
     () => ensureEmailList(state.authorizedEmails, firebaseUser?.email),
     [state.authorizedEmails, firebaseUser?.email]
@@ -1244,7 +1261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 setIsAdminUnlocked(false);
                 notify('Panel administrativo bloqueado.');
               }}
-              className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#e05252]/15 hover:bg-[#e05252]/25 text-[#e05252] text-xs font-semibold border border-[#e05252]/30 transition-all active:scale-95 inline-flex items-center gap-1.5"
+              className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#e05252]/15 hover:bg-[#e05252]/25 text-[#e05252] text-xs font-semibold border border-[#e05252]/30 transition-[background-color,transform] duration-150 active:scale-[0.98] inline-flex items-center gap-1.5"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>Bloquear Admin</span>
@@ -1254,7 +1271,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-semibold border border-white/10 transition-all active:scale-95 inline-flex items-center gap-2"
+              className="min-h-[44px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-semibold border border-white/10 transition-[background-color,transform] duration-150 active:scale-[0.98] inline-flex items-center gap-2"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Volver al TPV</span>
@@ -1272,7 +1289,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[44px] px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all duration-150 active:scale-[0.98] flex items-center gap-2 ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-2xl text-xs font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.98] flex items-center gap-2 ${
                 active
                   ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold shadow-md'
                   : 'text-[rgba(240,230,211,0.72)] hover:text-white hover:bg-white/[0.06]'
@@ -1299,8 +1316,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10">
             <div>
-              <h3 className="font-serif font-bold text-lg text-white">Precios, Platillos y Modificadores</h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)]">
+              <h3 className="font-serif font-bold text-lg text-white text-balance">Precios, Platillos y Modificadores</h3>
+              <p className="text-xs text-[rgba(240,230,211,0.72)]">
                 Edita precios, categorías o estaciones. La categoría <strong className="text-[#e8d090]">MODIFICADORES</strong> alimenta directamente el panel de comandas.
               </p>
             </div>
@@ -1316,7 +1333,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setNewProdModifierScope({ mode: 'all', productKeys: [], categories: [] });
                   setShowAddModal(true);
                 }}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#c8a84b]/20 hover:bg-[#c8a84b]/30 text-[#e8d090] border border-[#c8a84b]/50 font-bold text-xs whitespace-nowrap inline-flex items-center gap-1.5"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#c8a84b]/20 hover:bg-[#c8a84b]/30 text-[#e8d090] border border-[#c8a84b]/50 font-bold text-xs whitespace-nowrap inline-flex items-center gap-1.5 transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 <span>Nuevo Modificador</span>
@@ -1332,7 +1349,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setNewProdModifierScope({ mode: 'all', productKeys: [], categories: [] });
                   setShowAddModal(true);
                 }}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b] font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b] font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 <span>Agregar Producto</span>
@@ -1343,27 +1360,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="p-4 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 space-y-3">
             <div className="flex flex-col md:flex-row gap-3">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-[rgba(240,230,211,0.5)] absolute left-3.5 top-3" />
+                <Search className="w-4 h-4 text-[rgba(240,230,211,0.68)] absolute left-3.5 top-3" />
                 <input
                   type="text"
+                  aria-label="Buscar platillo por nombre, clave o categoría"
                   placeholder="Buscar platillo por nombre, clave o categoría..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
                 />
               </div>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
+                  aria-label="Porcentaje de ajuste masivo"
                   placeholder="Ajuste % (ej. 5)"
                   value={batchPercent}
                   onChange={(e) => setBatchPercent(e.target.value)}
-                  className="w-36 min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.45)] tabular-nums focus:outline-none focus:border-[#c8a84b]"
+                  className="w-36 min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.52)] tabular-nums focus:outline-none focus:border-[#c8a84b]"
                 />
                 <button
                   type="button"
                   onClick={handleApplyBatchAdjustment}
-                  className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#e8d090] whitespace-nowrap inline-flex items-center gap-1.5"
+                  className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#e8d090] whitespace-nowrap inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Zap className="w-3.5 h-3.5" />
                   <span>Ajustar %</span>
@@ -1371,7 +1390,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={downloadProductsCsv}
-                  className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white whitespace-nowrap inline-flex items-center gap-1.5"
+                  className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white whitespace-nowrap inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>CSV</span>
@@ -1385,7 +1404,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   key={cat}
                   type="button"
                   onClick={() => setSelectedCat(cat)}
-                  className={`min-h-[38px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${
+                  className={`min-h-[38px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors border ${
                     selectedCat === cat
                       ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b] font-bold'
                       : 'bg-white/[0.04] text-[rgba(240,230,211,0.72)] border-white/10 hover:text-white'
@@ -1398,14 +1417,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="p-4 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 overflow-x-auto">
-            <div className="flex justify-between items-center mb-3 text-xs text-[rgba(240,230,211,0.6)]">
+            <div className="flex justify-between items-center mb-3 text-xs text-[rgba(240,230,211,0.68)]">
               <span className="tabular-nums">Mostrando {filteredProducts.length} productos</span>
               <span className="text-[#e8d090]">Edita el monto y pulsa Guardar para sincronizar</span>
             </div>
 
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/10 text-[rgba(240,230,211,0.6)]">
+                <tr className="border-b border-white/10 text-[rgba(240,230,211,0.68)]">
                   <th className="pb-3 pl-2">Clave</th>
                   <th className="pb-3">Producto</th>
                   <th className="pb-3">Categoría</th>
@@ -1432,11 +1451,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   return (
                     <tr key={prod.key} className="hover:bg-white/[0.03]">
-                      <td className="py-2.5 pl-2 tabular-nums text-[rgba(240,230,211,0.6)]">{prod.key}</td>
+                      <td className="py-2.5 pl-2 tabular-nums text-[rgba(240,230,211,0.68)]">{prod.key}</td>
                       <td className="py-2.5 font-semibold text-white max-w-xs truncate">
                         <span>{prod.name}</span>
                       </td>
-                      <td className="py-2.5 text-[rgba(240,230,211,0.68)]">
+                      <td className="py-2.5 text-[rgba(240,230,211,0.72)]">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{prod.category}</span>
                           {prod.category === 'MODIFICADORES' && (
@@ -1464,6 +1483,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <input
                             type="number"
                             step="0.5"
+                            aria-label={`Nuevo precio para ${prod.name}`}
                             value={currentVal}
                             onChange={(e) => {
                               const val = e.target.value;
@@ -1477,6 +1497,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => handleSaveInlinePrice(prod)}
+                              aria-label={`Guardar precio de ${prod.name}`}
                               className="w-9 h-9 rounded-xl bg-[#25d366] text-[#0a0a0b] font-bold flex items-center justify-center shadow"
                               title="Guardar precio"
                             >
@@ -1489,7 +1510,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleProductSale(prod)}
-                          className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-bold uppercase transition-all ${
+                          className={`min-h-[36px] px-3 py-1 rounded-full text-xs font-bold uppercase transition-colors ${
                             isRowActive
                               ? 'bg-[#122822] text-[#25d366] border border-[#25d366]/40'
                               : 'bg-[#e05252]/15 text-[#e05252] border border-[#e05252]/40'
@@ -1503,7 +1524,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSaveInlinePrice(prod)}
-                            className="min-h-[36px] px-3 py-1 rounded-xl bg-[#c8a84b] text-[#0a0a0b] font-bold text-xs hover:bg-[#e8d090]"
+                            className="min-h-[38px] px-3 py-1 rounded-xl bg-[#c8a84b] text-[#0a0a0b] font-bold text-xs hover:bg-[#e8d090] transition-colors"
                           >
                             Guardar
                           </button>
@@ -1511,7 +1532,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenEditProduct(prod)}
-                          className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#e8d090] font-semibold text-xs border border-white/15 inline-flex items-center gap-1"
+                          aria-label={`Editar ${prod.name}`}
+                          className="min-h-[38px] min-w-[38px] px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#e8d090] font-semibold text-xs border border-white/15 inline-flex items-center justify-center gap-1 transition-colors"
                           title="Editar nombre, categoría, estación y precio"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -1519,7 +1541,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteProd(prod)}
-                          className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#e05252]/15 hover:bg-[#e05252]/30 text-[#e05252] font-semibold text-xs border border-[#e05252]/30 inline-flex items-center gap-1"
+                          aria-label={`Eliminar ${prod.name}`}
+                          className="min-h-[38px] min-w-[38px] px-2.5 py-1 rounded-xl bg-[#e05252]/15 hover:bg-[#e05252]/30 text-[#e05252] font-semibold text-xs border border-[#e05252]/30 inline-flex items-center justify-center gap-1 transition-colors"
                           title="Eliminar producto"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1539,10 +1562,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 ios-glass-card">
             <div>
-              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                 Gestión de Empleados
               </h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
+              <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
                 Administra perfiles, roles, áreas y correos. Los PINs permanecen ocultos por defecto para proteger los accesos.
               </p>
             </div>
@@ -1557,7 +1580,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 setNewUserEmail('');
                 setShowAddUserModal(true);
               }}
-              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-all duration-150"
+              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-[background-color,transform] duration-150"
             >
               <Plus className="w-4 h-4" />
               <span>Nuevo Empleado</span>
@@ -1576,20 +1599,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* Search & Apple Role Segmented Filter */}
           <div className="p-4 ios-glass-card flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[rgba(240,230,211,0.5)] absolute left-3.5 top-3.5" />
+              <Search className="w-4 h-4 text-[rgba(240,230,211,0.68)] absolute left-3.5 top-3.5" />
               <input
                 type="text"
+                aria-label="Buscar empleado por nombre, área o correo"
                 placeholder="Buscar empleado por nombre, área o correo..."
                 value={employeeSearch}
                 onChange={(e) => setEmployeeSearch(e.target.value)}
-                className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
               />
               {employeeSearch && (
                 <button
                   type="button"
                   onClick={() => setEmployeeSearch('')}
                   aria-label="Limpiar búsqueda de empleados"
-                  className="absolute right-2 top-1.5 w-8 h-8 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.6)] hover:text-white"
+                  className="absolute right-2 top-1.5 w-8 h-8 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1604,7 +1628,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     key={roleOpt}
                     type="button"
                     onClick={() => setEmployeeRoleFilter(roleOpt)}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all duration-150 ${
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-colors duration-150 ${
                       active
                         ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold shadow-sm'
                         : 'text-[rgba(240,230,211,0.72)] hover:text-white'
@@ -1630,7 +1654,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 return (
                   <div
                     key={u.id}
-                    className="p-5 ios-glass-card space-y-4 transition-all duration-150 hover:border-white/20"
+                    className="p-5 ios-glass-card space-y-4 transition-colors duration-150 hover:border-white/20"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-3 min-w-0">
@@ -1641,7 +1665,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <div className="font-semibold text-white text-[15px] truncate tracking-[-0.01em]">
                             {u.name}
                           </div>
-                          <div className="text-xs text-[rgba(240,230,211,0.68)] uppercase font-semibold tracking-[0.03em]">
+                          <div className="text-xs text-[rgba(240,230,211,0.72)] uppercase font-semibold tracking-[0.03em]">
                             {u.role} · {u.area || 'General'}
                           </div>
                           <div className="text-xs text-[#e8d090]/85 truncate mt-0.5">
@@ -1653,7 +1677,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                     <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs">
                       <div>
-                        <span className="text-[rgba(240,230,211,0.55)] block text-xs uppercase tracking-[0.06em]">
+                        <span className="text-[rgba(240,230,211,0.68)] block text-xs uppercase tracking-[0.06em]">
                           PIN de Acceso
                         </span>
                         <span
@@ -1664,7 +1688,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                       </div>
                       <div className="text-right">
-                        <span className="text-[rgba(240,230,211,0.55)] block text-xs uppercase tracking-[0.06em]">
+                        <span className="text-[rgba(240,230,211,0.68)] block text-xs uppercase tracking-[0.06em]">
                           Estado
                         </span>
                         <span
@@ -1681,7 +1705,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditUserModal(u)}
-                        className="flex-1 min-h-[44px] px-3 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all duration-150"
+                        className="flex-1 min-h-[44px] px-3 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-[background-color,transform] duration-150"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>Editar</span>
@@ -1692,7 +1716,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setState((prev) => ({ ...prev, activeUser: u }));
                           notify(`Sesión cambiada a: ${u.name}`);
                         }}
-                        className="min-h-[44px] px-3 rounded-2xl bg-[#173c34] text-[#e8d090] text-xs font-bold hover:bg-[#28584c] active:scale-[0.98] inline-flex items-center justify-center gap-1.5 transition-all duration-150"
+                        className="min-h-[44px] px-3 rounded-2xl bg-[#173c34] text-[#e8d090] text-xs font-bold hover:bg-[#28584c] active:scale-[0.98] inline-flex items-center justify-center gap-1.5 transition-[background-color,transform] duration-150"
                       >
                         <UserCheck className="w-3.5 h-3.5" />
                         <span>Activar</span>
@@ -1701,6 +1725,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         type="button"
                         disabled={isPrimaryAdmin || isCurrentSession}
                         onClick={() => setConfirmDeleteUser(u)}
+                        aria-label={`Eliminar empleado ${u.name}`}
                         title={
                           isPrimaryAdmin
                             ? 'El administrador principal está protegido'
@@ -1708,7 +1733,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             ? 'No puedes eliminar el usuario activo'
                             : 'Eliminar empleado'
                         }
-                        className="w-[44px] h-[44px] rounded-2xl bg-[#e05252]/15 hover:bg-[#e05252]/30 active:scale-[0.96] text-[#e05252] border border-[#e05252]/30 flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed transition-all duration-150"
+                        className="w-[44px] h-[44px] rounded-2xl bg-[#e05252]/15 hover:bg-[#e05252]/30 active:scale-[0.96] text-[#e05252] border border-[#e05252]/30 flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed transition-[background-color,transform] duration-150"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1722,24 +1747,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* Authorized Google Accounts */}
           <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 space-y-4">
             <div>
-              <h4 className="font-serif font-bold text-base text-white">
+              <h4 className="font-serif font-bold text-base text-white text-balance">
                 Cuentas Google Autorizadas (Sincronización Firestore)
               </h4>
-              <p className="text-xs text-[rgba(240,230,211,0.68)]">
+              <p className="text-xs text-[rgba(240,230,211,0.72)]">
                 Solo estos correos verificados pueden abrir sesión en tablets, comandero y caja.
               </p>
             </div>
             <form onSubmit={handleAddAuthorizedEmail} className="flex flex-col sm:flex-row gap-2 text-xs">
               <input
                 type="email"
+                aria-label="Correo Google de operador a autorizar"
                 placeholder="operador@gmail.com"
                 value={newAuthEmail}
                 onChange={(e) => setNewAuthEmail(e.target.value)}
-                className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
               />
               <button
                 type="submit"
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold whitespace-nowrap transition-colors"
               >
                 + Autorizar Correo
               </button>
@@ -1757,10 +1783,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRemoveAuthorizedEmail(em)}
-                      className="text-[#e05252] hover:text-white font-bold px-1"
+                      aria-label={`Revocar acceso de ${em}`}
+                      className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#e05252] hover:text-white hover:bg-white/[0.08] transition-colors"
                       title="Revocar acceso"
                     >
-                      ✕
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -1774,8 +1801,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeTab === 'permisos' && (
         <div className="space-y-4">
           <div className="p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10 space-y-1">
-            <h3 className="font-serif font-bold text-lg text-white">Matriz de Permisos por Rol</h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)]">
+            <h3 className="font-serif font-bold text-lg text-white text-balance">Matriz de Permisos por Rol</h3>
+            <p className="text-xs text-[rgba(240,230,211,0.72)]">
               Configura qué operaciones puede autorizar cada perfil operativo dentro del POS.
             </p>
           </div>
@@ -1783,7 +1810,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="p-4 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/10 text-[rgba(240,230,211,0.6)]">
+                <tr className="border-b border-white/10 text-[rgba(240,230,211,0.68)]">
                   <th className="pb-3 pl-2">Acción / Permiso Operativo</th>
                   {(['admin', 'caja', 'mesero', 'cocina'] as UserRole[]).map((r) => (
                     <th key={r} className="pb-3 text-center uppercase font-bold text-white">
@@ -1836,10 +1863,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeTab === 'dispositivos' && (
         <div className="space-y-6">
           <div className="p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10 space-y-1">
-            <h3 className="font-serif font-bold text-lg text-white">
+            <h3 className="font-serif font-bold text-lg text-white text-balance">
               Conexión de Dispositivos por Área de Trabajo
             </h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)]">
+            <p className="text-xs text-[rgba(240,230,211,0.72)]">
               Vincula tablets de meseros, KDS de cocina/barra y caja usando código QR local sin exponer datos a servidores externos.
             </p>
           </div>
@@ -1850,7 +1877,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <QrCode className="w-4 h-4 text-[#c8a84b]" />
                 <span>Código QR Local</span>
               </div>
-              <p className="text-xs text-[rgba(240,230,211,0.68)]">
+              <p className="text-xs text-[rgba(240,230,211,0.72)]">
                 Escanea con cualquier celular o tablet en la misma red para abrir la terminal:
               </p>
 
@@ -1872,11 +1899,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(appUrl);
-                  notify('Enlace copiado al portapapeles.');
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(appUrl);
+                    notify('Enlace copiado al portapapeles.');
+                  } catch {
+                    notify('No se pudo copiar automáticamente; copia el enlace manualmente.');
+                  }
                 }}
-                className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs transition-all shadow-md inline-flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs transition-colors shadow-md inline-flex items-center justify-center gap-2"
               >
                 <Copy className="w-4 h-4" />
                 <span>Copiar Enlace Directo</span>
@@ -1884,10 +1915,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             <div className="lg:col-span-7 p-6 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 space-y-4">
-              <h4 className="font-serif font-bold text-base text-white">
+              <h4 className="font-serif font-bold text-base text-white text-balance">
                 Perfil de Estación de ESTE Dispositivo
               </h4>
-              <p className="text-xs text-[rgba(240,230,211,0.68)]">
+              <p className="text-xs text-[rgba(240,230,211,0.72)]">
                 Define qué vistas prioriza esta tablet o pantalla dentro del restaurante:
               </p>
 
@@ -1923,14 +1954,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => handleSaveDeviceStation(item.id)}
-                    className={`min-h-[76px] p-4 rounded-2xl border text-left transition-all ${
+                    className={`min-h-[76px] p-4 rounded-2xl border text-left transition-colors ${
                       stationConfig === item.id
                         ? 'bg-[#173c34] border-[#c8a84b] shadow-lg'
                         : 'bg-white/[0.03] border-white/10 hover:border-white/25'
                     }`}
                   >
                     <div className="font-bold text-white mb-1">{item.label}</div>
-                    <div className="text-xs text-[rgba(240,230,211,0.68)]">{item.desc}</div>
+                    <div className="text-xs text-[rgba(240,230,211,0.72)]">{item.desc}</div>
                   </button>
                 ))}
               </div>
@@ -1943,8 +1974,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeTab === 'alertas' && (
         <div className="space-y-4">
           <div className="p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10 space-y-1">
-            <h3 className="font-serif font-bold text-lg text-white">Alertas de Stock Mínimo</h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)]">
+            <h3 className="font-serif font-bold text-lg text-white text-balance">Alertas de Stock Mínimo</h3>
+            <p className="text-xs text-[rgba(240,230,211,0.72)]">
               Insumos con umbral mínimo configurado (&gt; 0) cuya existencia actual requiere resurtido.
             </p>
           </div>
@@ -1965,9 +1996,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div className="font-bold text-white flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4 text-[#e05252]" />
                         <span>{item.descripcion}</span>
-                        <span className="text-[rgba(240,230,211,0.55)] tabular-nums">(Clave {item.clave})</span>
+                        <span className="text-[rgba(240,230,211,0.68)] tabular-nums">(Clave {item.clave})</span>
                       </div>
-                      <div className="text-[rgba(240,230,211,0.65)] mt-0.5 tabular-nums">
+                      <div className="text-[rgba(240,230,211,0.72)] mt-0.5 tabular-nums">
                         Categoría: {item.categoria} · Costo: ${item.costo.toFixed(2)}
                       </div>
                     </div>
@@ -1976,7 +2007,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div className="font-bold text-sm text-[#e05252]">
                           {item.stock} {item.unidad}
                         </div>
-                        <div className="text-xs text-[rgba(240,230,211,0.55)]">
+                        <div className="text-xs text-[rgba(240,230,211,0.68)]">
                           Mínimo: {item.minStock} {item.unidad}
                         </div>
                       </div>
@@ -1986,7 +2017,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setEditingMinStockItem(item);
                           setEditingMinStockVal(String(item.minStock));
                         }}
-                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/[0.06] text-white border border-white/10 font-semibold hover:border-[#c8a84b]"
+                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/[0.06] text-white border border-white/10 font-semibold hover:border-[#c8a84b] transition-colors"
                       >
                         Ajustar Mínimo
                       </button>
@@ -2004,8 +2035,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10">
             <div>
-              <h3 className="font-serif font-bold text-lg text-white">Reloj Checador & Asistencia</h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)]">
+              <h3 className="font-serif font-bold text-lg text-white text-balance">Reloj Checador & Asistencia</h3>
+              <p className="text-xs text-[rgba(240,230,211,0.72)]">
                 Registro real de entradas y salidas del personal activo en turno.
               </p>
             </div>
@@ -2015,7 +2046,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 setClockSelectedUserId(state.users[0]?.id || '');
                 setClockModalOpen(true);
               }}
-              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b] font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2"
+              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b] font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-colors"
             >
               <Clock className="w-4 h-4" />
               <span>Registrar Entrada</span>
@@ -2024,13 +2055,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="p-4 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 overflow-x-auto">
             {(state.staffClock || []).length === 0 ? (
-              <div className="py-12 text-center text-xs text-[rgba(240,230,211,0.6)]">
+              <div className="py-12 text-center text-xs text-[rgba(240,230,211,0.68)]">
                 Sin registros de asistencia todavía. Pulsa "Registrar Entrada" cuando llegue el personal.
               </div>
             ) : (
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-white/10 text-[rgba(240,230,211,0.6)]">
+                  <tr className="border-b border-white/10 text-[rgba(240,230,211,0.68)]">
                     <th className="pb-3 pl-2">Empleado</th>
                     <th className="pb-3">Rol</th>
                     <th className="pb-3">Entrada</th>
@@ -2043,17 +2074,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {(state.staffClock || []).map((rec) => (
                     <tr key={rec.id} className="hover:bg-white/[0.03]">
                       <td className="py-3 pl-2 font-bold text-white">{rec.userName}</td>
-                      <td className="py-3 text-[rgba(240,230,211,0.68)] uppercase">{rec.role}</td>
+                      <td className="py-3 text-[rgba(240,230,211,0.72)] uppercase">{rec.role}</td>
                       <td className="py-3 tabular-nums text-[#e8d090]">
                         {new Date(rec.clockIn).toLocaleTimeString('es-MX', {
                           hour: '2-digit',
                           minute: '2-digit',
                         })}
-                        <span className="block text-xs text-[rgba(240,230,211,0.55)]">
+                        <span className="block text-xs text-[rgba(240,230,211,0.68)]">
                           {new Date(rec.clockIn).toLocaleDateString('es-MX')}
                         </span>
                       </td>
-                      <td className="py-3 tabular-nums text-[rgba(240,230,211,0.68)]">
+                      <td className="py-3 tabular-nums text-[rgba(240,230,211,0.72)]">
                         {rec.clockOut
                           ? new Date(rec.clockOut).toLocaleTimeString('es-MX', {
                               hour: '2-digit',
@@ -2066,7 +2097,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase ${
                             rec.status === 'activo'
                               ? 'bg-[#122822] text-[#25d366] border border-[#25d366]/40'
-                              : 'bg-white/[0.06] text-[rgba(240,230,211,0.6)]'
+                              : 'bg-white/[0.06] text-[rgba(240,230,211,0.68)]'
                           }`}
                         >
                           {rec.status === 'activo' ? 'En Turno' : 'Finalizado'}
@@ -2106,12 +2137,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               }
                               notify(`Salida registrada para ${rec.userName}.`);
                             }}
-                            className="min-h-[36px] px-3 py-1 rounded-xl bg-[#e05252]/20 hover:bg-[#e05252]/30 text-[#e05252] font-bold text-xs border border-[#e05252]/40"
+                            className="min-h-[38px] px-3 py-1 rounded-xl bg-[#e05252]/20 hover:bg-[#e05252]/30 text-[#e05252] font-bold text-xs border border-[#e05252]/40 transition-colors"
                           >
                             Registrar Salida
                           </button>
                         ) : (
-                          <span className="text-[rgba(240,230,211,0.5)]">Completado</span>
+                          <span className="text-[rgba(240,230,211,0.68)]">Completado</span>
                         )}
                       </td>
                     </tr>
@@ -2133,30 +2164,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               className="lg:col-span-7 p-6 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 space-y-4"
             >
               <div className="pb-3 border-b border-white/10">
-                <h3 className="font-serif font-bold text-lg text-white">
+                <h3 className="font-serif font-bold text-lg text-white text-balance">
                   Configuración del Restaurante y Ticket
                 </h3>
-                <p className="text-xs text-[rgba(240,230,211,0.68)]">
+                <p className="text-xs text-[rgba(240,230,211,0.72)]">
                   Personaliza encabezados de ticket 80mm, propina sugerida y auto-bloqueo por inactividad.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-cfg-name" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Nombre Comercial
                   </label>
                   <input
+                    id="admin-cfg-name"
                     value={cfgName}
                     onChange={(e) => setCfgName(e.target.value)}
                     className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-cfg-tagline" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Subtítulo / Giro
                   </label>
                   <input
+                    id="admin-cfg-tagline"
                     value={cfgTagline}
                     onChange={(e) => setCfgTagline(e.target.value)}
                     className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
@@ -2165,10 +2198,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="text-xs">
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                <label htmlFor="admin-cfg-address" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                   Dirección del Establecimiento (para Ticket)
                 </label>
                 <input
+                  id="admin-cfg-address"
                   value={cfgAddress}
                   onChange={(e) => setCfgAddress(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
@@ -2177,21 +2211,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-cfg-phone" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Teléfono en Ticket (opcional)
                   </label>
                   <input
+                    id="admin-cfg-phone"
                     placeholder="Opcional"
                     value={cfgPhone}
                     onChange={(e) => setCfgPhone(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-cfg-tip" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Propina Sugerida Pre-cuenta (%)
                   </label>
                   <input
+                    id="admin-cfg-tip"
                     type="number"
                     min="0"
                     max="30"
@@ -2201,10 +2237,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-cfg-autolock" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Auto-Bloqueo POS
                   </label>
                   <select
+                    id="admin-cfg-autolock"
                     value={cfgAutoLock}
                     onChange={(e) => setCfgAutoLock(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
@@ -2220,10 +2257,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="text-xs">
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                <label htmlFor="admin-cfg-footer" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                   Mensaje al Pie del Ticket
                 </label>
                 <input
+                  id="admin-cfg-footer"
                   value={cfgFooter}
                   onChange={(e) => setCfgFooter(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
@@ -2233,7 +2271,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="submit"
                 disabled={savingConfig}
-                className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs shadow-md disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs shadow-md disabled:opacity-50 transition-colors"
               >
                 {savingConfig ? 'Guardando...' : 'Guardar Configuración'}
               </button>
@@ -2246,10 +2284,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <Sparkles className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-serif font-bold text-base text-white">
+                  <h3 className="font-serif font-bold text-base text-white text-balance">
                     Limpiar Datos de Prueba en Firestore
                   </h3>
-                  <p className="text-xs text-[rgba(240,230,211,0.68)]">
+                  <p className="text-xs text-[rgba(240,230,211,0.72)]">
                     Elimina registros ficticios guardados anteriormente dejando intacto tu catálogo SoftRestaurant.
                   </p>
                 </div>
@@ -2265,7 +2303,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                   <span>
                     <strong className="text-white block">Eliminar personal y checadas ficticias</strong>
-                    <span className="text-[rgba(240,230,211,0.6)]">
+                    <span className="text-[rgba(240,230,211,0.68)]">
                       Remueve cuentas demo iniciales (Caja Mostrador, Andrea, Diego, Mariana, Jefe de Cocina, Bartender).
                     </span>
                   </span>
@@ -2280,7 +2318,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                   <span>
                     <strong className="text-white block">Reiniciar existencias de inventario a 0</strong>
-                    <span className="text-[rgba(240,230,211,0.6)]">
+                    <span className="text-[rgba(240,230,211,0.68)]">
                       Pone en ceros los 121 insumos para capturar tu conteo físico real sin alertas falsas.
                     </span>
                   </span>
@@ -2295,7 +2333,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                   <span>
                     <strong className="text-white block">Reiniciar comandas, tickets y turno en $0.00</strong>
-                    <span className="text-[rgba(240,230,211,0.6)]">
+                    <span className="text-[rgba(240,230,211,0.68)]">
                       Opcional: limpia pedidos y ventas de prueba y abre turno limpio en $0.00 MXN.
                     </span>
                   </span>
@@ -2305,7 +2343,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmCleanupModal(true)}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#e05252]/20 hover:bg-[#e05252]/30 text-[#e05252] border border-[#e05252]/40 font-bold text-xs"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#e05252]/20 hover:bg-[#e05252]/30 text-[#e05252] border border-[#e05252]/40 font-bold text-xs transition-colors"
               >
                 Ejecutar Limpieza en Firestore
               </button>
@@ -2318,30 +2356,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex items-center gap-2.5">
                 <History className="w-4 h-4 text-[#c8a84b]" />
                 <div>
-                  <h3 className="font-serif font-bold text-lg text-white">Bitácora de Auditoría Operativa</h3>
-                  <p className="text-xs text-[rgba(240,230,211,0.68)]">
+                  <h3 className="font-serif font-bold text-lg text-white text-balance">Bitácora de Auditoría Operativa</h3>
+                  <p className="text-xs text-[rgba(240,230,211,0.72)]">
                     Historial inmutable de acciones críticas, descuentos, cobros y cambios de personal.
                   </p>
                 </div>
               </div>
               <input
                 type="text"
+                aria-label="Filtrar bitácora por usuario, acción o detalle"
                 placeholder="Filtrar por usuario, acción o detalle..."
                 value={auditFilter}
                 onChange={(e) => setAuditFilter(e.target.value)}
-                className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.45)] sm:w-72 focus:outline-none focus:border-[#c8a84b]"
+                className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.52)] sm:w-72 focus:outline-none focus:border-[#c8a84b]"
               />
             </div>
 
             {filteredAudit.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[rgba(240,230,211,0.6)]">
+              <div className="py-10 text-center text-xs text-[rgba(240,230,211,0.68)]">
                 Sin eventos registrados que coincidan con el filtro.
               </div>
             ) : (
               <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-white/10 text-[rgba(240,230,211,0.6)]">
+                    <tr className="border-b border-white/10 text-[rgba(240,230,211,0.68)]">
                       <th className="pb-2.5 pl-2">Fecha / Hora</th>
                       <th className="pb-2.5">Usuario</th>
                       <th className="pb-2.5">Acción</th>
@@ -2351,7 +2390,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <tbody className="divide-y divide-white/[0.06]">
                     {filteredAudit.map((entry) => (
                       <tr key={entry.id} className="hover:bg-white/[0.03]">
-                        <td className="py-2.5 pl-2 tabular-nums text-[rgba(240,230,211,0.6)] whitespace-nowrap">
+                        <td className="py-2.5 pl-2 tabular-nums text-[rgba(240,230,211,0.68)] whitespace-nowrap">
                           {new Date(entry.at).toLocaleString('es-MX', {
                             month: 'short',
                             day: 'numeric',
@@ -2383,8 +2422,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeTab === 'archivos' && (
         <div className="space-y-4">
           <div className="p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10 space-y-1">
-            <h3 className="font-serif font-bold text-lg text-white">Exportaciones y Respaldos Locales</h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)]">
+            <h3 className="font-serif font-bold text-lg text-white text-balance">Exportaciones y Respaldos Locales</h3>
+            <p className="text-xs text-[rgba(240,230,211,0.72)]">
               Descarga tus catálogos en formato CSV compatible con Excel o un respaldo completo en JSON.
             </p>
           </div>
@@ -2393,11 +2432,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={downloadProductsCsv}
-              className="min-h-[84px] p-5 rounded-[22px] bg-[#161618]/80 hover:bg-white/[0.06] border border-white/10 text-left flex items-center justify-between transition-all"
+              className="min-h-[84px] p-5 rounded-[22px] bg-[#161618]/80 hover:bg-white/[0.06] border border-white/10 text-left flex items-center justify-between transition-colors"
             >
               <div>
                 <div className="font-bold text-white text-sm mb-1">Catálogo de Productos</div>
-                <div className="text-[rgba(240,230,211,0.6)]">Formato CSV · {state.products.length} registros</div>
+                <div className="text-[rgba(240,230,211,0.68)] tabular-nums">Formato CSV · {state.products.length} registros</div>
               </div>
               <FileSpreadsheet className="w-6 h-6 text-[#c8a84b] shrink-0" />
             </button>
@@ -2405,11 +2444,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={downloadIngredientsCsv}
-              className="min-h-[84px] p-5 rounded-[22px] bg-[#161618]/80 hover:bg-white/[0.06] border border-white/10 text-left flex items-center justify-between transition-all"
+              className="min-h-[84px] p-5 rounded-[22px] bg-[#161618]/80 hover:bg-white/[0.06] border border-white/10 text-left flex items-center justify-between transition-colors"
             >
               <div>
                 <div className="font-bold text-white text-sm mb-1">Insumos e Inventario</div>
-                <div className="text-[rgba(240,230,211,0.6)]">
+                <div className="text-[rgba(240,230,211,0.68)] tabular-nums">
                   Formato CSV · {Object.keys(state.inventory).length} insumos
                 </div>
               </div>
@@ -2433,11 +2472,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 a.click();
                 notify('Respaldo JSON descargado (PINs protegidos).');
               }}
-              className="min-h-[84px] p-5 rounded-[22px] bg-[#161618]/80 hover:bg-white/[0.06] border border-white/10 text-left flex items-center justify-between transition-all"
+              className="min-h-[84px] p-5 rounded-[22px] bg-[#161618]/80 hover:bg-white/[0.06] border border-white/10 text-left flex items-center justify-between transition-colors"
             >
               <div>
                 <div className="font-bold text-white text-sm mb-1">Respaldo Completo (JSON)</div>
-                <div className="text-[rgba(240,230,211,0.6)]">Con enmascaramiento de PINs</div>
+                <div className="text-[rgba(240,230,211,0.68)]">Con enmascaramiento de PINs</div>
               </div>
               <Download className="w-6 h-6 text-[#e8d090] shrink-0" />
             </button>
@@ -2447,10 +2486,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ADD NEW PRODUCT MODAL */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-add-prod-title"
+          onClick={() => setShowAddModal(false)}
+        >
+          <div
+            className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+              <h3 id="admin-add-prod-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                 {newProdCat === 'MODIFICADORES' ? 'Agregar Modificador Nuevo' : 'Agregar Producto Nuevo'}
               </h3>
               <button
@@ -2465,10 +2513,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <form onSubmit={handleCreateProduct} className="space-y-3 text-xs">
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                <label htmlFor="admin-add-prod-name" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                   Nombre del Platillo / Bebida *
                 </label>
                 <input
+                  id="admin-add-prod-name"
                   required
                   placeholder="Ej. Tacos de Rib Eye"
                   value={newProdName}
@@ -2479,10 +2528,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-add-prod-key" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Clave (opcional)
                   </label>
                   <input
+                    id="admin-add-prod-key"
                     placeholder="Auto"
                     value={newProdKey}
                     onChange={(e) => setNewProdKey(e.target.value)}
@@ -2490,10 +2540,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-add-prod-price" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Precio ($ MXN) *
                   </label>
                   <input
+                    id="admin-add-prod-price"
                     required
                     type="number"
                     step="0.5"
@@ -2506,8 +2557,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Categoría *</label>
+                <label htmlFor="admin-add-prod-cat" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Categoría *</label>
                 <select
+                  id="admin-add-prod-cat"
                   value={newProdCat}
                   onChange={(e) => setNewProdCat(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/80 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
@@ -2528,10 +2580,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {newProdCat === '__OTRA__' && (
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-add-prod-customcat" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Nueva Categoría *
                   </label>
                   <input
+                    id="admin-add-prod-customcat"
                     required
                     placeholder="EJ. POSTRES"
                     value={customCat}
@@ -2554,13 +2607,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                  className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] transition-all duration-150"
+                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] transition-[background-color,transform] duration-150"
                 >
                   {newProdCat === 'MODIFICADORES' ? 'Guardar Modificador' : 'Guardar Producto'}
                 </button>
@@ -2572,14 +2625,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* FULL EDIT PRODUCT / MODIFIER MODAL */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-edit-prod-title"
+          onClick={() => setEditingProduct(null)}
+        >
+          <div
+            className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div>
-                <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+                <h3 id="admin-edit-prod-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                   Editar {editProdCat === 'MODIFICADORES' ? 'Modificador' : 'Producto'}
                 </h3>
-                <p className="text-xs text-[rgba(240,230,211,0.58)] font-mono">Clave {editingProduct.key}</p>
+                <p className="text-xs text-[rgba(240,230,211,0.68)] font-mono tabular-nums">Clave {editingProduct.key}</p>
               </div>
               <button
                 type="button"
@@ -2593,10 +2655,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <form onSubmit={handleSaveEditProduct} className="space-y-3 text-xs">
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                <label htmlFor="admin-edit-prod-name" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                   Nombre *
                 </label>
                 <input
+                  id="admin-edit-prod-name"
                   required
                   value={editProdName}
                   onChange={(e) => setEditProdName(e.target.value)}
@@ -2606,10 +2669,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-edit-prod-price" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Precio ($ MXN) *
                   </label>
                   <input
+                    id="admin-edit-prod-price"
                     required
                     type="number"
                     min="0"
@@ -2620,10 +2684,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-edit-prod-station" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Estación KDS
                   </label>
                   <select
+                    id="admin-edit-prod-station"
                     value={editProdStation}
                     onChange={(e) => setEditProdStation(e.target.value as 'cocina' | 'barra')}
                     className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/80 border border-white/10 text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
@@ -2635,8 +2700,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Categoría *</label>
+                <label htmlFor="admin-edit-prod-cat" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Categoría *</label>
                 <select
+                  id="admin-edit-prod-cat"
                   value={editProdCat}
                   onChange={(e) => setEditProdCat(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/80 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
@@ -2657,10 +2723,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {editProdCat === '__OTRA__' && (
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-edit-prod-customcat" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     Nueva Categoría *
                   </label>
                   <input
+                    id="admin-edit-prod-customcat"
                     required
                     placeholder="EJ. POSTRES"
                     value={editCustomCat}
@@ -2695,13 +2762,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingProduct(null)}
-                  className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                  className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] transition-all duration-150"
+                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] transition-[background-color,transform] duration-150"
                 >
                   Guardar Cambios
                 </button>
@@ -2713,10 +2780,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ADD NEW EMPLOYEE MODAL */}
       {showAddUserModal && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left">
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-add-user-title"
+          onClick={() => {
+            setShowNewUserPin(false);
+            setShowAddUserModal(false);
+          }}
+        >
+          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+              <h3 id="admin-add-user-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                 Registrar Nuevo Empleado
               </h3>
               <button
@@ -2734,10 +2810,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                <label htmlFor="admin-add-user-name" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                   Nombre Completo *
                 </label>
                 <input
+                  id="admin-add-user-name"
                   required
                   placeholder="Nombre y apellido"
                   value={newUserName}
@@ -2748,8 +2825,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Rol *</label>
+                  <label htmlFor="admin-add-user-role" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Rol *</label>
                   <select
+                    id="admin-add-user-role"
                     value={newUserRole}
                     onChange={(e) => setNewUserRole(e.target.value as UserRole)}
                     className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/80 border border-white/10 text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
@@ -2762,11 +2840,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="admin-add-user-pin" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     PIN de 4 Dígitos *
                   </label>
                   <div className="relative">
                     <input
+                      id="admin-add-user-pin"
                       required
                       type={showNewUserPin ? 'text' : 'password'}
                       autoComplete="new-password"
@@ -2780,7 +2859,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowNewUserPin((v) => !v)}
-                      className="absolute right-1.5 top-1 w-9 h-9 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.6)] hover:text-white"
+                      aria-label={showNewUserPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+                      className="absolute right-1.5 top-1 w-9 h-9 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
                       title={showNewUserPin ? 'Ocultar PIN' : 'Mostrar PIN'}
                     >
                       {showNewUserPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -2790,10 +2870,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                <label htmlFor="admin-add-user-area" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                   Área Asignada
                 </label>
                 <input
+                  id="admin-add-user-area"
                   placeholder="Salón Principal, Terraza, Barra, Cocina..."
                   value={newUserArea}
                   onChange={(e) => setNewUserArea(e.target.value)}
@@ -2802,10 +2883,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                <label htmlFor="admin-add-user-email" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                   Correo Google (opcional para acceso multi-dispositivo)
                 </label>
                 <input
+                  id="admin-add-user-email"
                   type="email"
                   placeholder="operador@gmail.com"
                   value={newUserEmail}
@@ -2821,13 +2903,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     setShowNewUserPin(false);
                     setShowAddUserModal(false);
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                  className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] transition-all duration-150"
+                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] transition-[background-color,transform] duration-150"
                 >
                   Guardar Empleado
                 </button>
@@ -2839,10 +2921,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* FULL EDIT EMPLOYEE MODAL */}
       {editingUser && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left">
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-edit-user-title"
+          onClick={() => {
+            setShowEditPin(false);
+            setEditingUser(null);
+          }}
+        >
+          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+              <h3 id="admin-edit-user-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                 Editar Empleado
               </h3>
               <button
@@ -2861,8 +2952,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <form onSubmit={handleSaveEditUser} className="space-y-3 text-xs">
               <div className="grid grid-cols-4 gap-2.5">
                 <div className="col-span-3">
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Nombre *</label>
+                  <label htmlFor="admin-edit-user-name" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Nombre *</label>
                   <input
+                    id="admin-edit-user-name"
                     required
                     value={editUserName}
                     onChange={(e) => setEditUserName(e.target.value)}
@@ -2870,8 +2962,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Iniciales</label>
+                  <label htmlFor="admin-edit-user-avatar" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Iniciales</label>
                   <input
+                    id="admin-edit-user-avatar"
                     maxLength={4}
                     value={editUserAvatar}
                     onChange={(e) => setEditUserAvatar(e.target.value.toUpperCase())}
@@ -2882,8 +2975,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Rol *</label>
+                  <label htmlFor="admin-edit-user-role" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Rol *</label>
                   <select
+                    id="admin-edit-user-role"
                     value={editUserRole}
                     onChange={(e) => setEditUserRole(e.target.value as UserRole)}
                     className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/80 border border-white/10 text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
@@ -2896,9 +2990,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Nuevo PIN (opcional)</label>
+                  <label htmlFor="admin-edit-user-pin" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Nuevo PIN (opcional)</label>
                   <div className="relative">
                     <input
+                      id="admin-edit-user-pin"
                       type={showEditPin ? 'text' : 'password'}
                       autoComplete="new-password"
                       inputMode="numeric"
@@ -2911,7 +3006,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowEditPin((v) => !v)}
-                      className="absolute right-1.5 top-1 w-9 h-9 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.6)] hover:text-white"
+                      aria-label={showEditPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+                      className="absolute right-1.5 top-1 w-9 h-9 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
                       title={showEditPin ? 'Ocultar PIN' : 'Mostrar PIN'}
                     >
                       {showEditPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -2921,8 +3017,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Área / Estación</label>
+                <label htmlFor="admin-edit-user-area" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Área / Estación</label>
                 <input
+                  id="admin-edit-user-area"
                   value={editUserArea}
                   onChange={(e) => setEditUserArea(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/80 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
@@ -2930,10 +3027,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                <label htmlFor="admin-edit-user-email" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                   Correo Google vinculado
                 </label>
                 <input
+                  id="admin-edit-user-email"
                   type="email"
                   placeholder="operador@gmail.com"
                   value={editUserEmail}
@@ -2949,13 +3047,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     setShowEditPin(false);
                     setEditingUser(null);
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                  className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] transition-all duration-150"
+                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] transition-[background-color,transform] duration-150"
                 >
                   Guardar Cambios
                 </button>
@@ -2967,9 +3065,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* CONFIRM DELETE EMPLOYEE MODAL */}
       {confirmDeleteUser && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal border-[#e05252]/40 max-w-sm w-full p-6 space-y-4 text-left">
-            <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">Eliminar Empleado</h3>
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-del-user-title"
+          onClick={() => setConfirmDeleteUser(null)}
+        >
+          <div className="ios-glass-modal border-[#e05252]/40 max-w-sm w-full p-6 space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
+            <h3 id="admin-del-user-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">Eliminar Empleado</h3>
             <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
               ¿Eliminar permanentemente a <strong className="text-white">{confirmDeleteUser.name}</strong> ({confirmDeleteUser.role.toUpperCase()}) del directorio operativo en Firestore?
             </p>
@@ -2977,14 +3081,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteUser(null)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={() => handleConfirmDeleteUser(confirmDeleteUser)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#e05252] hover:bg-[#c93b3b] active:scale-[0.98] text-white transition-all duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#e05252] hover:bg-[#c93b3b] active:scale-[0.98] text-white transition-[background-color,transform] duration-150"
               >
                 Confirmar Eliminación
               </button>
@@ -2995,9 +3099,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* CONFIRM DELETE PRODUCT MODAL */}
       {confirmDeleteProd && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal border-[#e05252]/40 max-w-sm w-full p-6 space-y-4 text-left">
-            <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">Eliminar Producto</h3>
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-del-prod-title"
+          onClick={() => setConfirmDeleteProd(null)}
+        >
+          <div className="ios-glass-modal border-[#e05252]/40 max-w-sm w-full p-6 space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
+            <h3 id="admin-del-prod-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">Eliminar Producto</h3>
             <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
               ¿Eliminar permanentemente <strong className="text-white">{confirmDeleteProd.name}</strong> (Clave {confirmDeleteProd.key}) del catálogo en Firestore?
             </p>
@@ -3005,14 +3115,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteProd(null)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={() => handleConfirmDeleteProduct(confirmDeleteProd)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#e05252] hover:bg-[#c93b3b] active:scale-[0.98] text-white transition-all duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#e05252] hover:bg-[#c93b3b] active:scale-[0.98] text-white transition-[background-color,transform] duration-150"
               >
                 Confirmar Eliminación
               </button>
@@ -3023,9 +3133,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* CONFIRM DEMO CLEANUP MODAL */}
       {confirmCleanupModal && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal border-[#e05252]/40 max-w-sm w-full p-6 space-y-4 text-left">
-            <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">Confirmar Limpieza</h3>
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-cleanup-title"
+          onClick={() => setConfirmCleanupModal(false)}
+        >
+          <div className="ios-glass-modal border-[#e05252]/40 max-w-sm w-full p-6 space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
+            <h3 id="admin-cleanup-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">Confirmar Limpieza</h3>
             <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
               Esta acción limpiará los datos seleccionados en Cloud Firestore y sincronizará todos los dispositivos al instante.
             </p>
@@ -3033,7 +3149,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmCleanupModal(false)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
               >
                 Cancelar
               </button>
@@ -3041,7 +3157,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 type="button"
                 disabled={cleaningDemo}
                 onClick={() => void handleRunDemoCleanup()}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#e05252] hover:bg-[#c93b3b] active:scale-[0.98] text-white disabled:opacity-50 transition-all duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#e05252] hover:bg-[#c93b3b] active:scale-[0.98] text-white disabled:opacity-50 transition-[background-color,transform] duration-150"
               >
                 {cleaningDemo ? 'Limpiando...' : 'Confirmar y Limpiar'}
               </button>
@@ -3052,10 +3168,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* TIME CLOCK CHECK-IN MODAL */}
       {clockModalOpen && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left">
-            <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">Registrar Entrada</h3>
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-clock-title"
+          onClick={() => setClockModalOpen(false)}
+        >
+          <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
+            <h3 id="admin-clock-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">Registrar Entrada</h3>
             <select
+              aria-label="Seleccionar empleado"
               value={clockSelectedUserId}
               onChange={(e) => setClockSelectedUserId(e.target.value)}
               className="w-full min-h-[44px] px-3 py-2.5 rounded-2xl bg-[#0a0a0b]/80 border border-white/10 text-white text-xs font-semibold focus:outline-none focus:border-[#c8a84b]"
@@ -3070,7 +3193,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setClockModalOpen(false)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
               >
                 Cancelar
               </button>
@@ -3108,7 +3231,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setClockModalOpen(false);
                   notify(`Entrada registrada para ${user.name}.`);
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] transition-all duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] transition-[background-color,transform] duration-150"
               >
                 Confirmar Entrada
               </button>
@@ -3119,15 +3242,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* EDIT MIN STOCK MODAL */}
       {editingMinStockItem && (
-        <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left">
-            <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">Umbral Mínimo de Alerta</h3>
+        <div
+          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-minstock-title"
+          onClick={() => setEditingMinStockItem(null)}
+        >
+          <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
+            <h3 id="admin-minstock-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">Umbral Mínimo de Alerta</h3>
             <p className="text-xs text-[#e8d090]">
               {editingMinStockItem.descripcion} ({editingMinStockItem.unidad})
             </p>
             <input
               type="number"
               min="0"
+              aria-label="Cantidad mínima de stock para alerta"
               value={editingMinStockVal}
               onChange={(e) => setEditingMinStockVal(e.target.value)}
               className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0a0a0b]/80 border border-[#c8a84b]/60 text-white tabular-nums text-sm focus:outline-none focus:border-[#c8a84b]"
@@ -3136,7 +3266,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingMinStockItem(null)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.68)] hover:text-white"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-[rgba(240,230,211,0.72)] hover:text-white"
               >
                 Cancelar
               </button>
@@ -3178,7 +3308,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setEditingMinStockItem(null);
                   notify(`Umbral de ${editingMinStockItem.descripcion} actualizado a ${num}.`);
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] transition-all duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] transition-[background-color,transform] duration-150"
               >
                 Guardar Umbral
               </button>

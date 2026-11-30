@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Clock, DollarSign, FileText, Plus, Search, X } from 'lucide-react';
 import { formatMoney } from '../storage';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import type { Order, OrderStatus, ServiceType } from '../types';
 
 export interface TableLocationOption {
@@ -64,6 +66,8 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
     const [tableSearch, setTableSearch] = useState<string>('');
     const [tableSheetLoc, setTableSheetLoc] = useState<TableLocationOption | null>(null);
 
+    useDialogA11y(Boolean(tableSheetLoc), () => setTableSheetLoc(null));
+
     const readyOrdersCount = useMemo(
       () => openOrders.filter((o) => o.status === 'ready').length,
       [openOrders]
@@ -84,10 +88,10 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
         <div className="p-4 sm:p-5 ios-glass-card space-y-3.5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
-              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                 Mapa de Mesas y Barra
               </h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums mt-0.5">
+              <p className="text-xs text-[rgba(240,230,211,0.72)] tabular-nums mt-0.5">
                 {totalOccupiedTables} ocupadas · {readyOrdersCount} listas para servir · {formatMoney(activeTotalCents)} acumulado activo
               </p>
             </div>
@@ -100,15 +104,15 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                 onChange={(e) => setTableSearch(e.target.value)}
                 placeholder="Buscar mesa, mesero o #..."
                 aria-label="Buscar mesa, mesero o número de cuenta"
-                className="w-full min-h-[42px] pl-9 pr-8 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                className="w-full min-h-[42px] pl-9 pr-10 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.62)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
               />
-              <Search className="w-3.5 h-3.5 absolute left-3 top-3.5 text-[rgba(240,230,211,0.55)]" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-3.5 text-[rgba(240,230,211,0.66)]" />
               {tableSearch && (
                 <button
                   type="button"
                   onClick={() => setTableSearch('')}
                   aria-label="Limpiar búsqueda de mesas"
-                  className="absolute right-2 top-1.5 w-7 h-7 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.6)] hover:text-white"
+                  className="absolute right-1 top-1 w-9 h-9 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.7)] hover:text-white transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -133,10 +137,10 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                   key={z.id}
                   type="button"
                   onClick={() => setTableZoneFilter(z.id)}
-                  className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                  className={`min-h-[40px] px-3 py-1 rounded-xl text-xs font-bold transition-[background-color,color] duration-150 whitespace-nowrap shrink-0 ${
                     tableZoneFilter === z.id
                       ? 'bg-[#c8a84b] text-[#0a0a0b]'
-                      : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                      : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                   }`}
                 >
                   {z.label}
@@ -157,10 +161,10 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                   key={st.id}
                   type="button"
                   onClick={() => setTableStatusFilter(st.id)}
-                  className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                  className={`min-h-[40px] px-3 py-1 rounded-xl text-xs font-bold transition-[background-color,color] duration-150 whitespace-nowrap shrink-0 ${
                     tableStatusFilter === st.id
                       ? 'bg-white/15 text-white'
-                      : 'text-[rgba(240,230,211,0.62)] hover:text-white'
+                      : 'text-[rgba(240,230,211,0.68)] hover:text-white'
                   }`}
                 >
                   {st.label}
@@ -198,7 +202,7 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
 
           return (
             <div key={sec} className="space-y-3">
-              <h4 className="text-xs uppercase tracking-[0.08em] font-bold text-[rgba(240,230,211,0.58)] px-1">
+              <h4 className="text-xs uppercase tracking-[0.08em] font-bold text-[rgba(240,230,211,0.68)] px-1">
                 {sec}
               </h4>
               <div className="table-map-grid">
@@ -240,14 +244,14 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                                 ? 'text-[#25d366]'
                                 : isBusy
                                 ? 'text-[#e8d090]'
-                                : 'text-[rgba(240,230,211,0.52)]'
+                                : 'text-[rgba(240,230,211,0.66)]'
                             }`}
                           >
                             {hasReady ? 'Lista' : isBusy ? 'Ocupada' : 'Libre'}
                           </span>
                         </div>
 
-                        <p className="text-xs text-[rgba(240,230,211,0.68)] truncate tabular-nums">
+                        <p className="text-xs text-[rgba(240,230,211,0.72)] truncate tabular-nums">
                           {isBusy
                             ? `${ordersAtLoc.length} cuenta${ordersAtLoc.length > 1 ? 's' : ''} · ${ordersAtLoc[0].waiter.split(' ')[0]}`
                             : canViewPos
@@ -264,12 +268,12 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
 
                       <div className="pt-3 border-t border-white/10 flex items-end justify-between gap-2">
                         <div>
-                          <div className="text-xs text-[rgba(240,230,211,0.52)]">Total</div>
+                          <div className="text-xs text-[rgba(240,230,211,0.66)]">Total</div>
                           <div className="font-mono font-bold text-sm text-[#e8d090] tabular-nums">
                             {isBusy ? formatMoney(totalLoc) : '$0.00'}
                           </div>
                         </div>
-                        {isBusy && <span className="text-xs font-bold text-white/80">Gestionar →</span>}
+                        {isBusy && <span className="text-xs font-bold text-white/85">Gestionar →</span>}
                       </div>
                     </button>
                   );
@@ -280,19 +284,35 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
         })}
 
         {/* iOS Table Quick-Action Sheet Modal */}
-        {tableSheetLoc && (
-          <div
-            className="fixed inset-0 z-50 ios-scrim flex items-end sm:items-center justify-center p-0 sm:p-4"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="ios-glass-modal w-full sm:max-w-lg rounded-b-none sm:rounded-[28px] p-6 space-y-4 text-left max-h-[85dvh] overflow-y-auto">
-              <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
-                <div>
-                  <h3 className="font-serif font-bold text-xl text-white tracking-[-0.02em]">
-                    {tableSheetLoc.label}
-                  </h3>
-                  <p className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums mt-0.5">
+        <AnimatePresence>
+          {tableSheetLoc && (
+            <motion.div
+              key="table-sheet-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setTableSheetLoc(null)}
+              className="fixed inset-0 z-50 ios-scrim flex items-end sm:items-center justify-center p-0 sm:p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="table-sheet-title"
+            >
+              <motion.div
+                key={tableSheetLoc.loc}
+                initial={{ opacity: 0, y: 36 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 24 }}
+                transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                className="ios-glass-modal w-full sm:max-w-lg rounded-b-none sm:rounded-[28px] p-6 space-y-4 text-left max-h-[85dvh] overflow-y-auto"
+              >
+                <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+                  <div>
+                    <h3 id="table-sheet-title" className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
+                      {tableSheetLoc.label}
+                    </h3>
+                    <p className="text-xs text-[rgba(240,230,211,0.72)] tabular-nums mt-0.5">
                     {tableSheetLoc.section} · {sheetOrders.length} cuenta{sheetOrders.length !== 1 ? 's' : ''} ·{' '}
                     {formatMoney(sheetOrders.reduce((s, o) => s + o.totalCents, 0))}
                   </p>
@@ -391,9 +411,10 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                   <Plus className="w-4 h-4" /> Abrir Otra Cuenta Independiente en {tableSheetLoc.label}
                 </button>
               )}
-            </div>
-          </div>
-        )}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }

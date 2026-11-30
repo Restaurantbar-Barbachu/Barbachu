@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, BellOff, CheckCircle2, Send, Volume2, VolumeX, X } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import type {
   BrowserNotificationPermissionState,
   NotificationStationFilter,
@@ -37,14 +38,7 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
   onChangeStationFilter,
   onSendTestAlert,
 }) => {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  useDialogA11y(open, onClose);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -85,11 +79,11 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
             <div className="min-w-0">
               <h3
                 id="push-modal-title"
-                className="font-serif font-bold text-lg text-white tracking-[-0.02em]"
+                className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance"
               >
                 Alertas Push de Pedidos
               </h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)]">
+              <p className="text-xs text-[rgba(240,230,211,0.72)]">
                 Notificaciones del Service Worker cuando llega una nueva comanda al POS.
               </p>
             </div>
@@ -163,7 +157,7 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
           <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.04] border border-white/10">
             <div>
               <div className="font-bold text-white">Recibir alertas en esta terminal</div>
-              <div className="text-[11px] text-[rgba(240,230,211,0.62)]">
+              <div className="text-[11px] text-[rgba(240,230,211,0.68)]">
                 Notifica automáticamente cada comanda nueva recibida
               </div>
             </div>
@@ -173,7 +167,7 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
               className={`min-h-[38px] px-3.5 rounded-xl font-bold border transition-colors shrink-0 ${
                 prefs.enabled
                   ? 'bg-[#173c34] border-[#25d366]/50 text-[#25d366]'
-                  : 'bg-white/[0.06] border-white/15 text-[rgba(240,230,211,0.72)]'
+                  : 'bg-white/[0.06] border-white/15 text-[rgba(240,230,211,0.74)]'
               }`}
             >
               {prefs.enabled ? 'Activado' : 'Pausado'}
@@ -185,11 +179,11 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
               {prefs.soundEnabled ? (
                 <Volume2 className="w-4 h-4 text-[#e8d090] shrink-0" />
               ) : (
-                <VolumeX className="w-4 h-4 text-[rgba(240,230,211,0.5)] shrink-0" />
+                <VolumeX className="w-4 h-4 text-[rgba(240,230,211,0.66)] shrink-0" />
               )}
               <div>
                 <div className="font-bold text-white">Timbre sonoro de cocina</div>
-                <div className="text-[11px] text-[rgba(240,230,211,0.62)]">
+                <div className="text-[11px] text-[rgba(240,230,211,0.68)]">
                   Reproduce un tono al recibir un pedido nuevo
                 </div>
               </div>
@@ -200,7 +194,7 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
               className={`min-h-[38px] px-3.5 rounded-xl font-bold border transition-colors shrink-0 ${
                 prefs.soundEnabled
                   ? 'bg-[#c8a84b]/20 border-[#c8a84b] text-[#e8d090]'
-                  : 'bg-white/[0.06] border-white/15 text-[rgba(240,230,211,0.72)]'
+                  : 'bg-white/[0.06] border-white/15 text-[rgba(240,230,211,0.74)]'
               }`}
             >
               {prefs.soundEnabled ? 'Con sonido' : 'Silencio'}
@@ -208,12 +202,15 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
           </div>
 
           <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2">
-            <label className="block font-bold text-white">Estación de pedidos a notificar</label>
+            <label htmlFor="push-station-filter" className="block font-bold text-white">
+              Estación de pedidos a notificar
+            </label>
             <select
+              id="push-station-filter"
               aria-label="Filtrar alertas por estación"
               value={prefs.stationFilter}
               onChange={(e) => onChangeStationFilter(e.target.value as NotificationStationFilter)}
-              className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b] border border-white/15 text-xs text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
+              className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b] border border-white/15 text-xs text-white font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
             >
               <option value="all">Todas las áreas (Cocina, Barra y Caja)</option>
               <option value="cocina">Solo comandas con platillos de Cocina</option>

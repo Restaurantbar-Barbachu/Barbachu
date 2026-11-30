@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  Bell,
   Download,
   Edit3,
   Package,
@@ -12,6 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { FullPosState, InventoryItem, InventoryMovement, AuditLogEntry } from '../types';
 import { formatMoney } from '../storage';
 import { uid } from '../core';
@@ -102,18 +104,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
     setModalAction({ item, type });
   };
 
-  useEffect(() => {
-    if (!modalAction && confirmDeleteClave === null && !editMetaItem) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setModalAction(null);
-        setConfirmDeleteClave(null);
-        setEditMetaItem(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalAction, confirmDeleteClave, editMetaItem]);
+  useDialogA11y(Boolean(modalAction), () => setModalAction(null));
+  useDialogA11y(confirmDeleteClave !== null, () => setConfirmDeleteClave(null));
+  useDialogA11y(Boolean(editMetaItem), () => setEditMetaItem(null));
 
   const inventoryList = useMemo(() => Object.values(state.inventory || {}), [state.inventory]);
 
@@ -497,11 +490,11 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
               <span className="w-9 h-9 rounded-2xl bg-[#c8a84b]/15 text-[#c8a84b] flex items-center justify-center font-bold">
                 <Package className="w-5 h-5" />
               </span>
-              <h2 className="font-serif font-bold text-2xl text-white tracking-[-0.02em]">
+              <h2 className="font-serif font-bold text-2xl text-white tracking-[-0.02em] text-balance">
                 Gestión de Inventario y Alertas
               </h2>
             </div>
-            <p className="text-xs text-[rgba(240,230,211,0.68)] mt-1">
+            <p className="text-xs text-[rgba(240,230,211,0.72)] mt-1">
               Control total de insumos, costos de reposición, umbrales de stock mínimo y registro de entradas y salidas.
             </p>
           </div>
@@ -510,14 +503,14 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
             <button
               type="button"
               onClick={handleExportCsv}
-              className="min-h-[42px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-[#e8d090] border border-white/15 text-xs font-semibold flex items-center gap-2 transition-all active:scale-95"
+              className="min-h-[42px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-[#e8d090] border border-white/15 text-xs font-semibold flex items-center gap-2 transition-[background-color,transform] duration-150 active:scale-[0.98]"
             >
               <Download className="w-4 h-4" /> Exportar CSV
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('nuevo')}
-              className="min-h-[42px] px-4 py-2 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold flex items-center gap-2 transition-all active:scale-95 shadow-lg"
+              className="min-h-[42px] px-4 py-2 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold flex items-center gap-2 transition-[background-color,transform] duration-150 active:scale-[0.98] shadow-lg"
             >
               <Plus className="w-4 h-4" /> Nuevo Insumo / Producto
             </button>
@@ -527,14 +520,14 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
         {/* Stats Row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
           <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/60 border border-white/10">
-            <div className="text-xs text-[rgba(240,230,211,0.58)] font-semibold">Total Insumos</div>
+            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Total Insumos</div>
             <div className="text-lg font-bold font-mono text-white mt-1 tabular-nums">{inventoryList.length}</div>
           </div>
           <div className={`p-3.5 rounded-2xl border ${lowStockItems.length > 0 ? 'bg-[#e05252]/15 border-[#e05252]/40' : 'bg-[#0a0a0b]/60 border-white/10'}`}>
-            <div className="text-xs text-[rgba(240,230,211,0.58)] font-semibold flex items-center gap-1">
-              <span className={lowStockItems.length > 0 ? 'text-[#e05252]' : 'hidden'} aria-hidden="true">
-                ⚠️
-              </span>
+            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold flex items-center gap-1.5">
+              {lowStockItems.length > 0 && (
+                <AlertTriangle className="w-3.5 h-3.5 text-[#e05252] shrink-0" aria-hidden="true" />
+              )}
               <span>Alertas Stock Bajo</span>
             </div>
             <div className={`text-lg font-bold font-mono mt-1 tabular-nums ${lowStockItems.length > 0 ? 'text-[#e05252]' : 'text-[#25d366]'}`}>
@@ -542,13 +535,13 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
             </div>
           </div>
           <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/60 border border-white/10">
-            <div className="text-xs text-[rgba(240,230,211,0.58)] font-semibold">Valor Total Inventario</div>
+            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Valor Total Inventario</div>
             <div className="text-lg font-bold font-mono text-[#e8d090] mt-1 tabular-nums">
               {formatMoney(inventoryList.reduce((sum, i) => sum + i.stock * i.costo * 100, 0))}
             </div>
           </div>
           <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/60 border border-white/10">
-            <div className="text-xs text-[rgba(240,230,211,0.58)] font-semibold">Movimientos Registrados</div>
+            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Movimientos Registrados</div>
             <div className="text-lg font-bold font-mono text-white mt-1 tabular-nums">
               {(state.inventoryMovements || []).length}
             </div>
@@ -569,10 +562,10 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
               key={tab.id}
               type="button"
               onClick={() => setActiveSubTab(tab.id)}
-              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-2 ${
+              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-colors duration-150 whitespace-nowrap shrink-0 flex items-center gap-2 ${
                 activeSubTab === tab.id
                   ? 'bg-[#c8a84b] text-[#0a0a0b] shadow-md'
-                  : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                  : 'text-[rgba(240,230,211,0.72)] hover:text-white'
               }`}
             >
               <span>{tab.label}</span>
@@ -591,16 +584,17 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Buscar insumos por descripción, clave o unidad"
                 placeholder="Buscar por descripción, clave o unidad..."
-                className="w-full min-h-[44px] pl-10 pr-9 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                className="w-full min-h-[44px] pl-10 pr-9 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
               />
-              <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-[rgba(240,230,211,0.55)]" />
+              <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-[rgba(240,230,211,0.68)]" />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Limpiar búsqueda de insumos"
-                  className="absolute right-2 top-2 w-7 h-7 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.6)] hover:text-white"
+                  className="absolute right-2 top-2 w-7 h-7 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -614,8 +608,8 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                     key={cat}
                     type="button"
                     onClick={() => setCategoryFilter(cat)}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-                      categoryFilter === cat ? 'bg-white/15 text-white' : 'text-[rgba(240,230,211,0.62)] hover:text-white'
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold transition-colors duration-150 whitespace-nowrap ${
+                      categoryFilter === cat ? 'bg-white/15 text-white' : 'text-[rgba(240,230,211,0.68)] hover:text-white'
                     }`}
                   >
                     {cat}
@@ -641,7 +635,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
           <div className="p-4 ios-glass-card overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/15 text-[rgba(240,230,211,0.58)] uppercase tracking-wider text-xs">
+                <tr className="border-b border-white/15 text-[rgba(240,230,211,0.68)] uppercase tracking-wider text-xs">
                   <th className="pb-3 pl-2">Clave</th>
                   <th className="pb-3">Descripción</th>
                   <th className="pb-3">Categoría</th>
@@ -656,36 +650,42 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                   const isLow = item.minStock > 0 && item.stock <= item.minStock;
                   return (
                     <tr key={item.clave} className={`hover:bg-white/[0.03] transition-colors ${isLow ? 'bg-[#e05252]/10' : ''}`}>
-                      <td className="py-3.5 pl-2 font-mono text-[rgba(240,230,211,0.65)]">{item.clave}</td>
+                      <td className="py-3.5 pl-2 font-mono tabular-nums text-[rgba(240,230,211,0.72)]">{item.clave}</td>
                       <td className="py-3.5 font-bold text-white">
                         <div className="flex items-center gap-2">
-                          {isLow && <span className="text-[#e05252] text-sm" title="Stock en nivel crítico">⚠️</span>}
+                          {isLow && (
+                            <AlertTriangle
+                              className="w-4 h-4 text-[#e05252] shrink-0"
+                              aria-label="Stock en nivel crítico"
+                            />
+                          )}
                           <span>{item.descripcion}</span>
                         </div>
                       </td>
-                      <td className="py-3.5 text-[rgba(240,230,211,0.68)]">{item.categoria}</td>
-                      <td className="py-3.5 font-mono text-[#e8d090]">${item.costo.toFixed(2)}</td>
-                      <td className="py-3.5 font-mono font-bold">
+                      <td className="py-3.5 text-[rgba(240,230,211,0.72)]">{item.categoria}</td>
+                      <td className="py-3.5 font-mono tabular-nums text-[#e8d090]">${item.costo.toFixed(2)}</td>
+                      <td className="py-3.5 font-mono tabular-nums font-bold">
                         <span className={`px-2.5 py-1 rounded-xl ${isLow ? 'bg-[#e05252]/20 text-[#e05252] border border-[#e05252]/40' : 'bg-[#25d366]/15 text-[#25d366]'}`}>
                           {item.stock} {item.unidad}
                         </span>
                       </td>
-                      <td className="py-3.5 font-mono text-[rgba(240,230,211,0.68)]">
+                      <td className="py-3.5 font-mono tabular-nums text-[rgba(240,230,211,0.72)]">
                         {item.minStock} {item.unidad}
                       </td>
                       <td className="py-3.5 pr-2 text-right space-x-1.5 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => openActionModal(item, 'minStock')}
-                          className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#e8d090] border border-white/15 font-semibold"
+                          className="min-h-[38px] px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#e8d090] border border-white/15 font-semibold inline-flex items-center gap-1 transition-colors"
                           title="Establecer umbral de alerta"
                         >
-                          🔔 Mínimo
+                          <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Mínimo</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => openActionModal(item, 'entrada')}
-                          className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#173c34] hover:bg-[#28584c] text-[#25d366] border border-[#25d366]/40 font-bold"
+                          className="min-h-[38px] px-2.5 py-1 rounded-xl bg-[#173c34] hover:bg-[#28584c] text-[#25d366] border border-[#25d366]/40 font-bold transition-colors"
                           title="Registrar compra / entrada"
                         >
                           + Compra
@@ -693,7 +693,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                         <button
                           type="button"
                           onClick={() => openActionModal(item, 'merma')}
-                          className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#e05252]/15 hover:bg-[#e05252]/25 text-[#e05252] border border-[#e05252]/40 font-bold"
+                          className="min-h-[38px] px-2.5 py-1 rounded-xl bg-[#e05252]/15 hover:bg-[#e05252]/25 text-[#e05252] border border-[#e05252]/40 font-bold transition-colors"
                           title="Registrar merma o salida por desperdicio (requiere autorización de Admin)"
                         >
                           − Merma
@@ -701,7 +701,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                         <button
                           type="button"
                           onClick={() => openActionModal(item, 'ajuste')}
-                          className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-white border border-white/15 font-semibold"
+                          className="min-h-[38px] px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-white border border-white/15 font-semibold transition-colors"
                           title="Ajustar conteo físico (requiere autorización de Admin)"
                         >
                           Ajustar
@@ -711,10 +711,10 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                             type="button"
                             onClick={() => openEditMetaModal(item)}
                             aria-label={`Editar ${item.descripcion}`}
-                            className="min-h-[34px] px-2 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#e8d090] border border-white/15"
+                            className="min-h-[38px] min-w-[38px] px-2 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#e8d090] border border-white/15 inline-flex items-center justify-center transition-colors"
                             title="Editar ficha de insumo"
                           >
-                            <Edit3 className="w-3.5 h-3.5 inline" />
+                            <Edit3 className="w-3.5 h-3.5" />
                           </button>
                         )}
                         {isFirebaseAdmin && (
@@ -722,10 +722,10 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                             type="button"
                             onClick={() => setConfirmDeleteClave(item.clave)}
                             aria-label={`Eliminar ${item.descripcion}`}
-                            className="min-h-[34px] px-2 py-1 rounded-xl bg-[#e05252]/15 hover:bg-[#e05252]/25 text-[#e05252] border border-[#e05252]/30"
+                            className="min-h-[38px] min-w-[38px] px-2 py-1 rounded-xl bg-[#e05252]/15 hover:bg-[#e05252]/25 text-[#e05252] border border-[#e05252]/30 inline-flex items-center justify-center transition-colors"
                             title="Eliminar insumo"
                           >
-                            <Trash2 className="w-3.5 h-3.5 inline" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </td>
@@ -742,8 +742,8 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       {activeSubTab === 'nuevo' && (
         <div className="max-w-2xl mx-auto p-6 ios-glass-card space-y-5 text-left">
           <div>
-            <h3 className="font-serif font-bold text-xl text-white tracking-[-0.02em]">Registrar Nuevo Insumo o Producto</h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)] mt-1">
+            <h3 className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">Registrar Nuevo Insumo o Producto</h3>
+            <p className="text-xs text-[rgba(240,230,211,0.72)] mt-1">
               Añade un nuevo ingrediente, bebida o artículo al inventario del restaurante con su respectiva unidad, costo y umbral de alerta.
             </p>
           </div>
@@ -751,8 +751,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
           <form onSubmit={handleRegisterItem} className="space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1.5 font-semibold">Clave Numérica de Control *</label>
+                <label htmlFor="inv-new-clave" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Clave Numérica de Control *</label>
                 <input
+                  id="inv-new-clave"
                   type="number"
                   value={newClave}
                   onChange={(e) => setNewClave(e.target.value)}
@@ -761,8 +762,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 />
               </div>
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1.5 font-semibold">Nombre / Descripción *</label>
+                <label htmlFor="inv-new-desc" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Nombre / Descripción *</label>
                 <input
+                  id="inv-new-desc"
                   type="text"
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
@@ -775,8 +777,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1.5 font-semibold">Categoría *</label>
+                <label htmlFor="inv-new-cat" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Categoría *</label>
                 <input
+                  id="inv-new-cat"
                   type="text"
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
@@ -786,8 +789,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 />
               </div>
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1.5 font-semibold">Unidad de Medida *</label>
+                <label htmlFor="inv-new-unit" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Unidad de Medida *</label>
                 <select
+                  id="inv-new-unit"
                   value={newUnit}
                   onChange={(e) => setNewUnit(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
@@ -801,8 +805,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 </select>
               </div>
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1.5 font-semibold">Costo Unitario ($ MXN)</label>
+                <label htmlFor="inv-new-cost" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Costo Unitario ($ MXN)</label>
                 <input
+                  id="inv-new-cost"
                   type="number"
                   step="0.01"
                   value={newCost}
@@ -814,8 +819,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1.5 font-semibold">Stock Inicial en Existencia</label>
+                <label htmlFor="inv-new-stock" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Stock Inicial en Existencia</label>
                 <input
+                  id="inv-new-stock"
                   type="number"
                   value={newStock}
                   onChange={(e) => setNewStock(e.target.value)}
@@ -823,8 +829,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 />
               </div>
               <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1.5 font-semibold">Umbral Mínimo de Alerta (Stock Bajo)</label>
+                <label htmlFor="inv-new-minstock" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Umbral Mínimo de Alerta (Stock Bajo)</label>
                 <input
+                  id="inv-new-minstock"
                   type="number"
                   value={newMinStock}
                   onChange={(e) => setNewMinStock(e.target.value)}
@@ -843,7 +850,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-6 py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold shadow-lg transition-all active:scale-95"
+                className="min-h-[44px] px-6 py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold shadow-lg transition-[background-color,transform] duration-150 active:scale-[0.98]"
               >
                 Registrar Insumo
               </button>
@@ -857,15 +864,15 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
         <div className="p-4 ios-glass-card space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-serif font-bold text-lg text-white">Historial de Movimientos de Inventario</h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)]">Registro de entradas por compra, ajustes físicos y consumo operativo.</p>
+              <h3 className="font-serif font-bold text-lg text-white text-balance">Historial de Movimientos de Inventario</h3>
+              <p className="text-xs text-[rgba(240,230,211,0.72)]">Registro de entradas por compra, ajustes físicos y consumo operativo.</p>
             </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/15 text-[rgba(240,230,211,0.58)] uppercase tracking-wider text-xs">
+                <tr className="border-b border-white/15 text-[rgba(240,230,211,0.68)] uppercase tracking-wider text-xs">
                   <th className="pb-3 pl-2">Fecha / Hora</th>
                   <th className="pb-3">Insumo</th>
                   <th className="pb-3">Tipo</th>
@@ -878,14 +885,14 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
               <tbody className="divide-y divide-white/10">
                 {(!state.inventoryMovements || state.inventoryMovements.length === 0) ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-[rgba(240,230,211,0.5)]">
+                    <td colSpan={7} className="py-12 text-center text-[rgba(240,230,211,0.68)]">
                       No hay movimientos de inventario registrados aún.
                     </td>
                   </tr>
                 ) : (
                   state.inventoryMovements.slice().reverse().map((mov) => (
                     <tr key={mov.id} className="hover:bg-white/[0.03]">
-                      <td className="py-3 pl-2 font-mono text-[rgba(240,230,211,0.68)]">
+                      <td className="py-3 pl-2 font-mono tabular-nums text-[rgba(240,230,211,0.72)]">
                         {new Date(mov.at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}
                       </td>
                       <td className="py-3 font-bold text-white">{mov.descripcion}</td>
@@ -905,9 +912,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                       <td className="py-3 font-mono font-bold text-white tabular-nums">
                         {mov.type === 'entrada' ? `+${mov.qty}` : mov.type === 'merma' ? `-${mov.qty}` : mov.qty}
                       </td>
-                      <td className="py-3 font-mono text-[#e8d090]">${mov.costUnit.toFixed(2)}</td>
+                      <td className="py-3 font-mono tabular-nums text-[#e8d090]">${mov.costUnit.toFixed(2)}</td>
                       <td className="py-3 text-[rgba(240,230,211,0.75)]">{mov.reason}</td>
-                      <td className="py-3 pr-2 text-[rgba(240,230,211,0.68)]">{mov.user}</td>
+                      <td className="py-3 pr-2 text-[rgba(240,230,211,0.72)]">{mov.user}</td>
                     </tr>
                   ))
                 )}
@@ -921,10 +928,19 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       {modalAction &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-            <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto">
+          <div
+            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="inv-action-modal-title"
+            onClick={() => setModalAction(null)}
+          >
+            <div
+              className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-center justify-between">
-                <h3 className="font-serif font-bold text-base text-white">
+                <h3 id="inv-action-modal-title" className="font-serif font-bold text-base text-white text-balance">
                   {modalAction.type === 'entrada'
                     ? 'Registrar Compra / Entrada'
                     : modalAction.type === 'merma'
@@ -945,7 +961,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
 
               <div>
                 <div className="text-sm font-bold text-[#e8d090]">{modalAction.item.descripcion}</div>
-                <div className="text-xs text-[rgba(240,230,211,0.68)]">
+                <div className="text-xs text-[rgba(240,230,211,0.72)] tabular-nums">
                   Stock actual: <strong className="text-white">{modalAction.item.stock} {modalAction.item.unidad}</strong>
                 </div>
               </div>
@@ -959,7 +975,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
 
               <div className="space-y-3 text-xs">
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
+                  <label htmlFor="inv-modal-qty" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
                     {modalAction.type === 'entrada'
                       ? 'Cantidad a sumar (Compra)'
                       : modalAction.type === 'merma'
@@ -969,6 +985,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                       : 'Umbral mínimo para alerta'}
                   </label>
                   <input
+                    id="inv-modal-qty"
                     type="number"
                     autoFocus
                     min="0"
@@ -983,8 +1000,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 {modalAction.type !== 'minStock' && (
                   <>
                     <div>
-                      <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Costo Unitario ($ MXN)</label>
+                      <label htmlFor="inv-modal-cost" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Costo Unitario ($ MXN)</label>
                       <input
+                        id="inv-modal-cost"
                         type="number"
                         min="0"
                         step="0.01"
@@ -995,8 +1013,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                       />
                     </div>
                     <div>
-                      <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Motivo / Factura / Proveedor</label>
+                      <label htmlFor="inv-modal-reason" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Motivo / Factura / Proveedor</label>
                       <input
+                        id="inv-modal-reason"
                         type="text"
                         value={modalReason}
                         onChange={(e) => setModalReason(e.target.value)}
@@ -1039,9 +1058,15 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       {confirmDeleteClave !== null &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-            <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left">
-              <h3 className="font-serif font-bold text-base text-[#e05252]">Eliminar Insumo</h3>
+          <div
+            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="inv-delete-modal-title"
+            onClick={() => setConfirmDeleteClave(null)}
+          >
+            <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
+              <h3 id="inv-delete-modal-title" className="font-serif font-bold text-base text-[#e05252] text-balance">Eliminar Insumo</h3>
               <p className="text-xs text-[rgba(240,230,211,0.8)]">
                 ¿Estás seguro de eliminar este insumo del sistema? Esta acción no se puede deshacer.
               </p>
@@ -1070,12 +1095,21 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       {editMetaItem &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true">
-            <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto">
+          <div
+            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="inv-edit-meta-title"
+            onClick={() => setEditMetaItem(null)}
+          >
+            <div
+              className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-center justify-between pb-2 border-b border-white/10">
                 <div>
-                  <h3 className="font-serif font-bold text-base text-white">Editar Ficha de Insumo</h3>
-                  <p className="text-xs text-[rgba(240,230,211,0.58)] font-mono">Clave {editMetaItem.clave}</p>
+                  <h3 id="inv-edit-meta-title" className="font-serif font-bold text-base text-white text-balance">Editar Ficha de Insumo</h3>
+                  <p className="text-xs text-[rgba(240,230,211,0.68)] font-mono tabular-nums">Clave {editMetaItem.clave}</p>
                 </div>
                 <button
                   type="button"
@@ -1089,8 +1123,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
 
               <form onSubmit={handleSaveEditMeta} className="space-y-3 text-xs">
                 <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Descripción *</label>
+                  <label htmlFor="inv-edit-desc" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Descripción *</label>
                   <input
+                    id="inv-edit-desc"
                     required
                     value={editDesc}
                     onChange={(e) => setEditDesc(e.target.value)}
@@ -1099,8 +1134,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Categoría *</label>
+                    <label htmlFor="inv-edit-cat" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Categoría *</label>
                     <input
+                      id="inv-edit-cat"
                       required
                       value={editCategory}
                       onChange={(e) => setEditCategory(e.target.value)}
@@ -1108,8 +1144,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                     />
                   </div>
                   <div>
-                    <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Unidad *</label>
+                    <label htmlFor="inv-edit-unit" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Unidad *</label>
                     <input
+                      id="inv-edit-unit"
                       required
                       value={editUnit}
                       onChange={(e) => setEditUnit(e.target.value)}
@@ -1119,8 +1156,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Costo Unitario ($)</label>
+                    <label htmlFor="inv-edit-cost" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Costo Unitario ($)</label>
                     <input
+                      id="inv-edit-cost"
                       type="number"
                       min="0"
                       step="0.01"
@@ -1130,8 +1168,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                     />
                   </div>
                   <div>
-                    <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">Stock Mínimo</label>
+                    <label htmlFor="inv-edit-minstock" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Stock Mínimo</label>
                     <input
+                      id="inv-edit-minstock"
                       type="number"
                       min="0"
                       step="any"

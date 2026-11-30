@@ -8,7 +8,7 @@
   --card: #161618;
   --card2: #1f1f22;
   --cream: #f0e6d3;
-  --dim: rgba(240, 230, 211, 0.72);
+  --dim: rgba(240, 230, 211, 0.75);
   --gold: #c8a84b;
   --goldb: #e8d090;
   --golddim: rgba(200, 168, 75, 0.28);
@@ -24,6 +24,9 @@
   --info: #3b82f6;
   --serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Playfair Display', serif;
   --sans: system-ui, -apple-system, 'SF Pro Text', 'DM Sans', 'Segoe UI', Roboto, sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --top: env(safe-area-inset-top, 0px);
   --bot: env(safe-area-inset-bottom, 0px);
 }
@@ -61,6 +64,11 @@ button {
   user-select: none;
 }
 
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--goldb);
+  outline-offset: 2px;
+}
+
 /* Apple / iOS Frosted Glass Surfaces & Accessibility */
 .ios-glass-card {
   background: var(--mat);
@@ -88,8 +96,10 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, background-color, border-color, color !important;
+    transition-duration: 0.15s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -127,8 +137,10 @@ button {
   background: var(--line);
   border-radius: 999px;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: var(--golddim);
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--golddim);
+  }
 }
 
 /* Frame decoration from og-image */
@@ -226,14 +238,16 @@ button {
   border: 1px solid transparent;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  transition: background-color 0.16s var(--ease-out), border-color 0.16s var(--ease-out), color 0.16s var(--ease-out), transform 0.12s var(--ease-out);
   width: 100%;
 }
 
-.pos-nav-btn:hover {
-  background: var(--card);
-  color: var(--cream);
-  border-color: var(--line);
+@media (hover: hover) and (pointer: fine) {
+  .pos-nav-btn:hover {
+    background: var(--card);
+    color: var(--cream);
+    border-color: var(--line);
+  }
 }
 
 .pos-nav-btn:active {
@@ -324,13 +338,15 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+  transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out), color 0.15s var(--ease-out), transform 0.12s var(--ease-out);
   white-space: nowrap;
 }
 
-.pos-chip:hover {
-  border-color: var(--gold);
-  color: var(--cream);
+@media (hover: hover) and (pointer: fine) {
+  .pos-chip:hover {
+    border-color: var(--gold);
+    color: var(--cream);
+  }
 }
 
 .pos-chip:active {
@@ -383,15 +399,17 @@ button {
   justify-content: space-between;
   min-height: 128px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.15s var(--ease-out), background-color 0.15s var(--ease-out), transform 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out);
   box-shadow: inset 0 1px 0 var(--edge);
 }
 
-.pos-prod-card:hover:not(:disabled) {
-  border-color: var(--gold);
-  background: linear-gradient(160deg, rgba(200, 168, 75, 0.18), var(--card2) 65%);
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+@media (hover: hover) and (pointer: fine) {
+  .pos-prod-card:hover:not(:disabled) {
+    border-color: var(--gold);
+    background: linear-gradient(160deg, rgba(200, 168, 75, 0.18), var(--card2) 65%);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
 }
 
 .pos-prod-card:active:not(:disabled) {
@@ -499,13 +517,15 @@ button {
   justify-content: space-between;
   min-height: 130px;
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.table-tile:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
+@media (hover: hover) and (pointer: fine) {
+  .table-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
+  }
 }
 
 .table-tile:active {
@@ -613,7 +633,7 @@ button {
     padding: 4px 2px;
     white-space: nowrap;
     cursor: pointer;
-    transition: color 0.15s ease, transform 0.12s ease;
+    transition: color 0.15s var(--ease-out), transform 0.12s var(--ease-out);
   }
   .pos-mobile-btn:active {
     transform: scale(0.95);

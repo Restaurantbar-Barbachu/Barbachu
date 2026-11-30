@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePwaStatus';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 export const OfflineIndicator: React.FC = () => {
   const isOnline = useOnlineStatus();
@@ -28,16 +29,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
-  useEffect(() => {
-    if (!showIOSGuide) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowIOSGuide(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showIOSGuide]);
+  useDialogA11y(showIOSGuide, () => setShowIOSGuide(false));
 
   if (isInstalled) {
     return null;
@@ -51,7 +43,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
         aria-label="Instalar App"
         className={
           compact
-            ? 'min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[#e8d090] border border-white/15 text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0'
+            ? 'min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[#e8d090] border border-white/15 text-xs font-semibold inline-flex items-center gap-1.5 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 whitespace-nowrap shrink-0'
             : 'w-full min-h-[44px] py-2 px-3 rounded-2xl border border-[#c8a84b]/35 bg-[#1a1b1f] text-[#e8d090] text-xs font-bold hover:bg-[#c8a84b]/15 transition-colors flex items-center justify-center gap-2 whitespace-nowrap'
         }
       >
@@ -77,7 +69,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
           aria-label="Instalar en iOS"
           className={
             compact
-              ? 'min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[#e8d090] border border-white/15 text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0'
+              ? 'min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[#e8d090] border border-white/15 text-xs font-semibold inline-flex items-center gap-1.5 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 whitespace-nowrap shrink-0'
               : 'w-full min-h-[44px] py-2 px-3 rounded-2xl border border-white/15 bg-white/[0.04] text-[#e8d090] text-xs font-semibold hover:bg-white/[0.1] transition-colors flex items-center justify-center gap-2 whitespace-nowrap'
           }
         >

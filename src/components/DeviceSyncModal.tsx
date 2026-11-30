@@ -15,6 +15,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import type { DeviceConfig, DeviceStation, TerminalSession } from '../types';
 import { DEVICE_STATION_NAMES } from '../storage';
 import { measureCloudLatencyMs } from '../lib/firebase';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface DeviceSyncModalProps {
   open: boolean;
@@ -92,14 +93,7 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
     }
   }, [open, probeLatency]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useDialogA11y(open, onClose);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -146,6 +140,7 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
       className="fixed inset-0 z-[100] ios-scrim flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="device-sync-modal-title"
       onClick={onClose}
     >
       <div
@@ -164,10 +159,13 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
               {isOnline ? <Wifi className="w-6 h-6" /> : <WifiOff className="w-6 h-6" />}
             </div>
             <div className="min-w-0">
-              <h3 className="font-serif font-bold text-lg sm:text-xl text-white tracking-[-0.02em] truncate">
+              <h3
+                id="device-sync-modal-title"
+                className="font-serif font-bold text-lg sm:text-xl text-white tracking-[-0.02em] truncate text-balance"
+              >
                 Conectividad de Dispositivos & Sync Cloud
               </h3>
-              <p className={`text-xs font-mono mt-0.5 truncate ${isOnline ? 'text-[#25d366]' : 'text-[#f2a93b]'}`}>
+              <p className={`text-xs font-mono mt-0.5 truncate tabular-nums ${isOnline ? 'text-[#25d366]' : 'text-[#f2a93b]'}`}>
                 {isOnline
                   ? `● En línea · ${activeTerminalsCount || 1} terminal(es) activa(s) · ${formatRelativeAgo(lastSyncMs)}`
                   : '● Offline · Cola local activa (sincroniza al reconectar)'}
@@ -178,7 +176,7 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.72)] hover:text-white transition-colors shrink-0"
+            className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.75)] hover:text-white transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -194,25 +192,25 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
               type="button"
               onClick={() => void probeLatency()}
               disabled={!isOnline || probing}
-              className="min-h-[32px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-[#e8d090] disabled:opacity-40 inline-flex items-center gap-1.5"
+              className="min-h-[36px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-[#e8d090] disabled:opacity-40 inline-flex items-center gap-1.5 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${probing ? 'animate-spin' : ''}`} />
               Sincronizar ahora
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs tabular-nums">
             <div className="p-3 rounded-xl bg-white/[0.03] border border-white/5">
-              <div className="text-[11px] text-[#8b92a0]">Latencia Cloud</div>
+              <div className="text-[11px] text-[rgba(240,230,211,0.68)]">Latencia Cloud</div>
               <div className={`font-mono font-bold text-sm mt-0.5 truncate ${latencyColorClass}`}>
                 {latencyLabel}
               </div>
             </div>
             <div className="p-3 rounded-xl bg-white/[0.03] border border-white/5">
-              <div className="text-[11px] text-[#8b92a0]">Cuentas Abiertas</div>
+              <div className="text-[11px] text-[rgba(240,230,211,0.68)]">Cuentas Abiertas</div>
               <div className="font-mono font-bold text-white text-sm mt-0.5">{openOrdersCount} activas</div>
             </div>
             <div className="p-3 rounded-xl bg-white/[0.03] border border-white/5">
-              <div className="text-[11px] text-[#8b92a0]">ID de Terminal</div>
+              <div className="text-[11px] text-[rgba(240,230,211,0.68)]">ID de Terminal</div>
               <div className="font-mono font-bold text-[#e8d090] text-sm mt-0.5 truncate">{deviceId}</div>
             </div>
           </div>
@@ -225,7 +223,7 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
           </h4>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs text-[rgba(240,230,211,0.68)] mb-1.5">
+              <label htmlFor="device-station-select-modal" className="block text-xs text-[rgba(240,230,211,0.72)] mb-1.5">
                 Rol / Estación Asignada
               </label>
               <select
@@ -236,7 +234,7 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
                   const val = e.target.value as DeviceStation;
                   onUpdateDeviceStation(val, DEVICE_STATION_NAMES[val], currentAutoLock);
                 }}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 text-white font-semibold text-xs focus:outline-none focus:border-[#c8a84b]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 text-white font-semibold text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
               >
                 <option value="todos">Terminal Central / Multi-Área (Todos los permisos)</option>
                 <option value="comandero">Comandero Portátil / Salón (Toma de órdenes)</option>
@@ -246,17 +244,18 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-xs text-[rgba(240,230,211,0.68)] mb-1.5">
+              <label htmlFor="device-autolock-select-modal" className="block text-xs text-[rgba(240,230,211,0.72)] mb-1.5">
                 Auto-Bloqueo PIN
               </label>
               <select
+                id="device-autolock-select-modal"
                 aria-label="Tiempo de auto-bloqueo PIN"
                 value={currentAutoLock}
                 onChange={(e) => {
                   const mins = Math.max(0, Number(e.target.value) || 0);
                   onUpdateDeviceStation(currentStation, DEVICE_STATION_NAMES[currentStation], mins);
                 }}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 text-white font-semibold text-xs focus:outline-none focus:border-[#c8a84b]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 text-white font-semibold text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
               >
                 <option value={0}>Desactivado</option>
                 <option value={2}>2 minutos</option>
@@ -266,7 +265,7 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
               </select>
             </div>
           </div>
-          <p className="text-xs text-[rgba(240,230,211,0.62)]">
+          <p className="text-xs text-[rgba(240,230,211,0.68)]">
             Estación activa: <strong className="text-white">{deviceConfig?.stationName || DEVICE_STATION_NAMES.todos}</strong>. Cambiar la estación optimiza automáticamente la vista y los filtros de cocina/barra.
           </p>
         </div>
@@ -325,7 +324,7 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
                         onClick={() => void onRemoveTerminal(term.deviceId)}
                         title="Quitar registro de terminal inactiva"
                         aria-label={`Quitar terminal ${term.deviceId}`}
-                        className="w-8 h-8 rounded-lg bg-[#e05252]/15 hover:bg-[#e05252] text-[#e05252] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                        className="w-9 h-9 rounded-lg bg-[#e05252]/15 hover:bg-[#e05252] text-[#e05252] hover:text-white flex items-center justify-center transition-colors shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -350,13 +349,14 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
             </div>
             <div className="flex-1 min-w-0 space-y-2.5 w-full">
               <div>
-                <label className="block text-[11px] text-[rgba(240,230,211,0.68)] mb-1">
+                <label htmlFor="device-pair-station-select" className="block text-[11px] text-[rgba(240,230,211,0.72)] mb-1">
                   Preconfigurar estación al escanear QR o abrir enlace:
                 </label>
                 <select
+                  id="device-pair-station-select"
                   value={pairStation}
                   onChange={(e) => setPairStation(e.target.value as DeviceStation)}
-                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#16191f] border border-white/10 text-xs text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#16191f] border border-white/10 text-xs text-white font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
                 >
                   <option value="comandero">Comandero Portátil / Salón (Meseros)</option>
                   <option value="cocina">Monitor KDS Cocina</option>
@@ -371,12 +371,12 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
                   readOnly
                   value={pairingUrl}
                   aria-label="Enlace de vinculación de terminal"
-                  className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#161618] border border-white/10 text-[11px] font-mono text-[rgba(240,230,211,0.8)]"
+                  className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#161618] border border-white/10 text-[11px] font-mono text-[rgba(240,230,211,0.82)]"
                 />
                 <button
                   type="button"
                   onClick={() => void handleCopyPairingLink()}
-                  className="min-h-[38px] px-3 rounded-xl bg-[#173c34] hover:bg-[#28584c] text-[#25d366] text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                  className="min-h-[40px] px-3 rounded-xl bg-[#173c34] hover:bg-[#28584c] text-[#25d366] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
                 >
                   {copiedPairUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedPairUrl ? 'Copiado' : 'Copiar'}

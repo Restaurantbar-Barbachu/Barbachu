@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { Banknote, Check, CheckCheck, Play, UtensilsCrossed } from 'lucide-react';
 import { locationLabel, nextItemStatus } from '../core';
 import { formatMoney } from '../storage';
 import type { ItemStatus, Order, OrderStatus } from '../types';
@@ -39,10 +40,10 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 ios-glass-card">
           <div>
-            <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+            <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
               Comandero de Producción (KDS)
             </h3>
-            <p className="text-xs text-[rgba(240,230,211,0.62)]">
+            <p className="text-xs text-[rgba(240,230,211,0.72)]">
               Avanza cada ticket conforme se prepara y entrega al comensal.
             </p>
           </div>
@@ -52,10 +53,10 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                 key={st}
                 type="button"
                 onClick={() => onChangeKitchenStation(st)}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl font-bold uppercase transition-all duration-150 ${
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-bold uppercase transition-[background-color,color] duration-150 ${
                   kitchenStation === st
                     ? 'bg-[#c8a84b] text-[#0a0a0b]'
-                    : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
                 {st}
@@ -77,33 +78,27 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
 
             <div className="space-y-3">
               {sentOrders.length === 0 ? (
-                <div className="py-16 text-center text-[#8b92a0] text-xs">Sin órdenes en espera</div>
+                <div className="py-16 text-center text-[#9da5b4] text-xs">Sin órdenes en espera</div>
               ) : (
-                <AnimatePresence mode="popLayout">
-                  {sentOrders.map((order, orderIdx) => (
+                <AnimatePresence initial={false}>
+                  {sentOrders.map((order) => (
                     <motion.div
                       key={order.id}
-                      layout
-                      initial={{ opacity: 0, y: 14, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 400,
-                        damping: 30,
-                        delay: Math.min(orderIdx * 0.03, 0.15),
-                      }}
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.97 }}
+                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
                       className={`kds-ticket ${order.priority === 'alta' ? 'priority-alta' : ''}`}
                     >
                       <div className="flex items-start justify-between">
                         <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                          <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
                             <span>Cuenta #{order.number}</span>
                             <span className="text-xs text-[#eed889]">
                               · {locationLabel(order.service, order.location)}
                             </span>
                           </div>
-                          <div className="text-xs text-[#8b92a0]">
+                          <div className="text-xs text-[#9da5b4] tabular-nums">
                             {order.waiter} ·{' '}
                             {new Date(order.createdAt).toLocaleTimeString('es-MX', {
                               hour: '2-digit',
@@ -126,23 +121,15 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                             const nxt = nextItemStatus(st);
                             const mods = i.modifiers || i.modificadores || [];
                             return (
-                              <motion.div
+                              <div
                                 key={i.lineId || `${i.key}-${idx}`}
-                                initial={{ opacity: 0, x: -6 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                transition={{
-                                  type: 'spring',
-                                  stiffness: 440,
-                                  damping: 32,
-                                  delay: Math.min(idx * 0.02, 0.1),
-                                }}
-                                className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-[#16191f]/70"
+                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#16191f]/70"
                               >
                                 <div className="min-w-0">
-                                  <div className="font-bold text-white truncate">
+                                  <div className="font-bold text-white truncate tabular-nums">
                                     {i.qty} × {i.name}
                                   </div>
-                                  <div className="text-xs text-[#8b92a0] uppercase">
+                                  <div className="text-xs text-[#9da5b4] uppercase">
                                     {i.station || 'cocina'} · {st}
                                   </div>
                                   {mods.length > 0 && (
@@ -166,26 +153,26 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                   <button
                                     type="button"
                                     onClick={() => onAdvanceItemStatus(order.id, i.lineId || i.key, nxt)}
-                                    className="px-2 py-1 rounded bg-[#e5a43b]/20 hover:bg-[#e5a43b] hover:text-black text-[#e5a43b] font-bold text-xs shrink-0"
+                                    className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#e5a43b]/20 hover:bg-[#e5a43b] hover:text-black text-[#e5a43b] font-bold text-xs shrink-0 inline-flex items-center gap-1 transition-colors"
                                   >
-                                    ▶ Preparar
+                                    <Play className="w-3 h-3 fill-current" /> Preparar
                                   </button>
                                 )}
-                              </motion.div>
+                              </div>
                             );
                           })}
                       </div>
 
                       {order.note && (
-                        <p className="text-xs text-[#8b92a0] mb-3 italic">Nota general: {order.note}</p>
+                        <p className="text-xs text-[#9da5b4] mb-3 italic">Nota general: {order.note}</p>
                       )}
 
                       <button
                         type="button"
                         onClick={() => onAdvanceOrderStatus(order.id, 'sent')}
-                        className="w-full py-2 rounded-xl bg-[#e5a43b] hover:bg-[#d4af37] text-black font-bold text-xs"
+                        className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#e5a43b] hover:bg-[#d4af37] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        ▶ Iniciar Preparación Completa
+                        <Play className="w-3.5 h-3.5 fill-current" /> Iniciar Preparación Completa
                       </button>
                     </motion.div>
                   ))}
@@ -205,33 +192,27 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
 
             <div className="space-y-3">
               {preparingOrders.length === 0 ? (
-                <div className="py-16 text-center text-[#8b92a0] text-xs">Sin órdenes en cocción</div>
+                <div className="py-16 text-center text-[#9da5b4] text-xs">Sin órdenes en cocción</div>
               ) : (
-                <AnimatePresence mode="popLayout">
-                  {preparingOrders.map((order, orderIdx) => (
+                <AnimatePresence initial={false}>
+                  {preparingOrders.map((order) => (
                     <motion.div
                       key={order.id}
-                      layout
-                      initial={{ opacity: 0, y: 14, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 400,
-                        damping: 30,
-                        delay: Math.min(orderIdx * 0.03, 0.15),
-                      }}
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.97 }}
+                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
                       className={`kds-ticket ${order.priority === 'alta' ? 'priority-alta' : ''}`}
                     >
                       <div className="flex items-start justify-between">
                         <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                          <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
                             <span>Cuenta #{order.number}</span>
                             <span className="text-xs text-[#eed889]">
                               · {locationLabel(order.service, order.location)}
                             </span>
                           </div>
-                          <div className="text-xs text-[#8b92a0]">
+                          <div className="text-xs text-[#9da5b4] tabular-nums">
                             {order.waiter} ·{' '}
                             {new Date(order.createdAt).toLocaleTimeString('es-MX', {
                               hour: '2-digit',
@@ -249,23 +230,15 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                             const nxt = nextItemStatus(st);
                             const mods = i.modifiers || i.modificadores || [];
                             return (
-                              <motion.div
+                              <div
                                 key={i.lineId || `${i.key}-${idx}`}
-                                initial={{ opacity: 0, x: -6 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                transition={{
-                                  type: 'spring',
-                                  stiffness: 440,
-                                  damping: 32,
-                                  delay: Math.min(idx * 0.02, 0.1),
-                                }}
-                                className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-[#16191f]/70"
+                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#16191f]/70"
                               >
                                 <div className="min-w-0">
-                                  <div className="font-bold text-white truncate">
+                                  <div className="font-bold text-white truncate tabular-nums">
                                     {i.qty} × {i.name}
                                   </div>
-                                  <div className="text-xs text-[#8b92a0] uppercase">
+                                  <div className="text-xs text-[#9da5b4] uppercase">
                                     {i.station || 'cocina'} · {st}
                                   </div>
                                   {mods.length > 0 && (
@@ -289,16 +262,24 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                   <button
                                     type="button"
                                     onClick={() => onAdvanceItemStatus(order.id, i.lineId || i.key, nxt)}
-                                    className="px-2 py-1 rounded bg-[#25d366]/20 hover:bg-[#25d366] hover:text-black text-[#25d366] font-bold text-xs shrink-0"
+                                    className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#25d366]/20 hover:bg-[#25d366] hover:text-black text-[#25d366] font-bold text-xs shrink-0 inline-flex items-center gap-1 transition-colors"
                                   >
-                                    {nxt === 'ready'
-                                      ? '✓ Listo'
-                                      : nxt === 'served'
-                                      ? '🍽️ Servido'
-                                      : '▶ Preparar'}
+                                    {nxt === 'ready' ? (
+                                      <>
+                                        <Check className="w-3.5 h-3.5" /> Listo
+                                      </>
+                                    ) : nxt === 'served' ? (
+                                      <>
+                                        <UtensilsCrossed className="w-3.5 h-3.5" /> Servido
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Play className="w-3 h-3 fill-current" /> Preparar
+                                      </>
+                                    )}
                                   </button>
                                 )}
-                              </motion.div>
+                              </div>
                             );
                           })}
                       </div>
@@ -306,9 +287,9 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                       <button
                         type="button"
                         onClick={() => onAdvanceOrderStatus(order.id, 'preparing')}
-                        className="w-full py-2 rounded-xl bg-[#25d366] hover:bg-[#20b858] text-black font-bold text-xs"
+                        className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#25d366] hover:bg-[#20b858] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        ✓ Marcar Estación Lista
+                        <Check className="w-4 h-4" /> Marcar Estación Lista
                       </button>
                     </motion.div>
                   ))}
@@ -328,33 +309,27 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
 
             <div className="space-y-3">
               {readyOrServedOrders.length === 0 ? (
-                <div className="py-16 text-center text-[#8b92a0] text-xs">Sin órdenes por servir</div>
+                <div className="py-16 text-center text-[#9da5b4] text-xs">Sin órdenes por servir</div>
               ) : (
-                <AnimatePresence mode="popLayout">
-                  {readyOrServedOrders.map((order, orderIdx) => (
+                <AnimatePresence initial={false}>
+                  {readyOrServedOrders.map((order) => (
                     <motion.div
                       key={order.id}
-                      layout
-                      initial={{ opacity: 0, y: 14, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 400,
-                        damping: 30,
-                        delay: Math.min(orderIdx * 0.03, 0.15),
-                      }}
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.97 }}
+                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
                       className="kds-ticket border-[#25d366]/40"
                     >
                       <div className="flex items-start justify-between">
                         <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                          <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
                             <span>Cuenta #{order.number}</span>
                             <span className="text-xs text-[#eed889]">
                               · {locationLabel(order.service, order.location)}
                             </span>
                           </div>
-                          <div className="text-xs text-[#8b92a0]">
+                          <div className="text-xs text-[#9da5b4]">
                             Mesero: {order.waiter} · Estado:{' '}
                             <span className="text-[#25d366] font-bold uppercase">{order.status}</span>
                           </div>
@@ -368,32 +343,24 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                             const st = i.itemStatus || 'pending';
                             const nxt = nextItemStatus(st);
                             return (
-                              <motion.div
+                              <div
                                 key={i.lineId || `${i.key}-${idx}`}
-                                initial={{ opacity: 0, x: -6 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                transition={{
-                                  type: 'spring',
-                                  stiffness: 440,
-                                  damping: 32,
-                                  delay: Math.min(idx * 0.02, 0.1),
-                                }}
-                                className="flex items-center justify-between gap-2"
+                                className="flex items-center justify-between gap-2 py-0.5"
                               >
-                                <span className="font-medium text-white truncate">
+                                <span className="font-medium text-white truncate tabular-nums">
                                   {i.qty} × {i.name}{' '}
-                                  <span className="text-xs text-[#8b92a0]">({st})</span>
+                                  <span className="text-xs text-[#9da5b4]">({st})</span>
                                 </span>
                                 {nxt === 'served' && (
                                   <button
                                     type="button"
                                     onClick={() => onAdvanceItemStatus(order.id, i.lineId || i.key, 'served')}
-                                    className="px-2 py-0.5 rounded bg-[#173c34] text-[#25d366] font-bold text-xs"
+                                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#173c34] hover:bg-[#28584c] text-[#25d366] font-bold text-xs shrink-0 inline-flex items-center gap-1 transition-colors"
                                   >
-                                    🍽️ Servir
+                                    <UtensilsCrossed className="w-3.5 h-3.5" /> Servir
                                   </button>
                                 )}
-                              </motion.div>
+                              </div>
                             );
                           })}
                       </div>
@@ -402,17 +369,17 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                         <button
                           type="button"
                           onClick={() => onAdvanceOrderStatus(order.id, 'ready')}
-                          className="w-full py-2 rounded-xl bg-[#1e222b] hover:bg-[#2b303c] border border-[#2b303c] text-white font-bold text-xs"
+                          className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#1e222b] hover:bg-[#2b303c] border border-[#2b303c] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          🤝 Marcar Todo Entregado en Mesa
+                          <CheckCheck className="w-4 h-4 text-[#25d366]" /> Marcar Todo Entregado en Mesa
                         </button>
                       ) : (
                         <button
                           type="button"
                           onClick={() => onGoToCash(order.id)}
-                          className="w-full py-2 rounded-xl bg-[#d4af37] text-black font-bold text-xs"
+                          className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#e8d090] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          💵 Lista para Cobrar en Caja
+                          <Banknote className="w-4 h-4" /> Lista para Cobrar en Caja
                         </button>
                       )}
                     </motion.div>

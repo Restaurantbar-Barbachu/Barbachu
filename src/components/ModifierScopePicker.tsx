@@ -162,7 +162,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
         <button
           type="button"
           onClick={() => onChange({ mode: 'all', productKeys: [], categories: [] })}
-          className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 ${
+          className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors flex items-center justify-center gap-1.5 ${
             normalized.mode === 'all'
               ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
               : 'bg-white/[0.04] text-[rgba(240,230,211,0.75)] border-white/10 hover:bg-white/[0.08]'
@@ -183,7 +183,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
                   }
             )
           }
-          className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 ${
+          className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors flex items-center justify-center gap-1.5 ${
             normalized.mode === 'specific'
               ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
               : 'bg-white/[0.04] text-[rgba(240,230,211,0.75)] border-white/10 hover:bg-white/[0.08]'
@@ -205,7 +205,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
                 categories: [],
               })
             }
-            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all ${
+            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
               isOnlyCurrentProduct
                 ? 'bg-[#25d366]/20 border-[#25d366]/60 text-[#25d366]'
                 : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.78)] hover:bg-white/[0.08]'
@@ -224,10 +224,10 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('productos')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border ${
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border transition-colors ${
                   tab === 'productos'
                     ? 'bg-white/15 text-white border-white/25'
-                    : 'bg-transparent text-[rgba(240,230,211,0.6)] border-transparent hover:text-white'
+                    : 'bg-transparent text-[rgba(240,230,211,0.68)] border-transparent hover:text-white'
                 }`}
               >
                 <Tag className="w-3 h-3" />
@@ -236,10 +236,10 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('categorias')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border ${
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border transition-colors ${
                   tab === 'categorias'
                     ? 'bg-white/15 text-white border-white/25'
-                    : 'bg-transparent text-[rgba(240,230,211,0.6)] border-transparent hover:text-white'
+                    : 'bg-transparent text-[rgba(240,230,211,0.68)] border-transparent hover:text-white'
                 }`}
               >
                 <Layers className="w-3 h-3" />
@@ -250,7 +250,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
               <button
                 type="button"
                 onClick={handleClearSpecific}
-                className="text-[10px] font-semibold text-[#e05252] hover:underline"
+                className="min-h-[32px] px-2 text-[10px] font-semibold text-[#e05252] hover:underline"
               >
                 <span>Limpiar</span>
               </button>
@@ -261,21 +261,21 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center gap-1.5">
                 <div className="relative flex-1">
-                  <Search className="w-3 h-3 absolute left-2.5 top-2.5 text-[rgba(240,230,211,0.45)]" />
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[rgba(240,230,211,0.68)]" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Buscar producto o categoría..."
                     aria-label="Buscar producto para asignar modificador"
-                    className="w-full min-h-[32px] pl-7 pr-7 py-1 rounded-lg bg-[#161618] border border-white/10 text-[11px] text-white placeholder-[rgba(240,230,211,0.4)] focus:outline-none focus:border-[#c8a84b]"
+                    className="w-full min-h-[36px] pl-8 pr-8 py-1 rounded-lg bg-[#161618] border border-white/10 text-[11px] text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
                   />
                   {search && (
                     <button
                       type="button"
                       onClick={() => setSearch('')}
                       aria-label="Limpiar búsqueda de productos"
-                      className="absolute right-1.5 top-1.5 w-5 h-5 rounded flex items-center justify-center text-[rgba(240,230,211,0.6)] hover:text-white"
+                      className="absolute right-1.5 top-1 w-7 h-7 rounded flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -285,7 +285,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
                   <button
                     type="button"
                     onClick={handleSelectVisibleProducts}
-                    className="min-h-[32px] px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-semibold text-[#e8d090] whitespace-nowrap"
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-semibold text-[#e8d090] whitespace-nowrap transition-colors"
                   >
                     <span>+ Visibles</span>
                   </button>
@@ -298,7 +298,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
                 } overflow-y-auto pr-1 space-y-1`}
               >
                 {filteredProducts.length === 0 ? (
-                  <p className="py-3 text-center text-[11px] text-[rgba(240,230,211,0.5)]">
+                  <p className="py-3 text-center text-[11px] text-[rgba(240,230,211,0.68)]">
                     No se encontraron productos.
                   </p>
                 ) : (
@@ -327,7 +327,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
                           </span>
                           <span className="font-semibold truncate">{prod.name}</span>
                         </span>
-                        <span className="text-[10px] text-[rgba(240,230,211,0.55)] shrink-0">
+                        <span className="text-[10px] text-[rgba(240,230,211,0.68)] shrink-0 tabular-nums">
                           {prod.category} · #{prod.key}
                         </span>
                       </button>
@@ -343,7 +343,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
               } overflow-y-auto pr-1`}
             >
               {availableCategories.length === 0 ? (
-                <p className="py-2 text-[11px] text-[rgba(240,230,211,0.5)]">
+                <p className="py-2 text-[11px] text-[rgba(240,230,211,0.68)]">
                   Sin categorías disponibles.
                 </p>
               ) : (

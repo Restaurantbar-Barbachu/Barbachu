@@ -73,7 +73,7 @@ const ProductPerformanceTooltip = ({
   return (
     <div className="rounded-2xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
       <p className="font-semibold text-white">{row.fullName}</p>
-      <p className="text-[rgba(240,230,211,0.62)]">{row.categoria}</p>
+      <p className="text-[rgba(240,230,211,0.72)]">{row.categoria}</p>
       <p className="font-mono font-bold text-[#e8d090] tabular-nums">
         ${row.ingresos.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN
         {' · '}
@@ -135,10 +135,10 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
             <BarChart3 className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em]">
+            <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
               Analítica de Ventas en Tiempo Real
             </h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5 tabular-nums">
+            <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5 tabular-nums">
               {isLiveCloud ? 'Sincronizado en vivo con Firestore' : 'Modo caché local'}
               {' · '}
               {rangeDays} días: {formatMoney(rangeTotalCents)}
@@ -160,7 +160,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                 className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   rangeDays === days
                     ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
-                    : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
                 {days} Días
@@ -183,41 +183,41 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
       {/* Real-time KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
         <div className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10">
-          <div className="text-xs text-[rgba(240,230,211,0.62)] font-medium">Ventas de Hoy</div>
+          <div className="text-xs text-[rgba(240,230,211,0.68)] font-medium">Ventas de Hoy</div>
           <div className="text-xl lg:text-2xl font-mono font-bold text-[#e8d090] mt-1">
             {formatMoney(summary.todayRevenueCents)}
           </div>
-          <div className="text-[11px] text-[rgba(240,230,211,0.55)] mt-1">
+          <div className="text-[11px] text-[rgba(240,230,211,0.68)] mt-1">
             {summary.todayUnits} unidades cobradas
           </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10">
-          <div className="text-xs text-[rgba(240,230,211,0.62)] font-medium">Tickets Cobrados Hoy</div>
+          <div className="text-xs text-[rgba(240,230,211,0.68)] font-medium">Tickets Cobrados Hoy</div>
           <div className="text-xl lg:text-2xl font-mono font-bold text-white mt-1">
             {summary.todayTickets}
           </div>
-          <div className="text-[11px] text-[rgba(240,230,211,0.55)] mt-1">
+          <div className="text-[11px] text-[rgba(240,230,211,0.68)] mt-1">
             Cuentas cerradas en caja
           </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10">
-          <div className="text-xs text-[rgba(240,230,211,0.62)] font-medium">Ticket Promedio</div>
+          <div className="text-xs text-[rgba(240,230,211,0.68)] font-medium">Ticket Promedio</div>
           <div className="text-xl lg:text-2xl font-mono font-bold text-white mt-1">
             {formatMoney(summary.averageTicketCents)}
           </div>
-          <div className="text-[11px] text-[rgba(240,230,211,0.55)] mt-1">
+          <div className="text-[11px] text-[rgba(240,230,211,0.68)] mt-1">
             Consumo medio por cuenta
           </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10">
-          <div className="text-xs text-[rgba(240,230,211,0.62)] font-medium">Producto Líder</div>
+          <div className="text-xs text-[rgba(240,230,211,0.68)] font-medium">Producto Líder</div>
           <div className="text-sm lg:text-base font-bold text-[#25d366] mt-1.5 truncate">
             {summary.topProductName || 'Sin registros aún'}
           </div>
-          <div className="text-[11px] text-[rgba(240,230,211,0.55)] mt-1">
+          <div className="text-[11px] text-[rgba(240,230,211,0.68)] mt-1">
             {summary.topProductName
               ? `${summary.topProductUnits} uds vendidas`
               : 'Esperando primer cobro'}
@@ -232,7 +232,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-[#c8a84b]" />
-              <h4 className="font-serif font-bold text-base text-white">
+              <h4 className="font-serif font-bold text-base text-white text-balance">
                 Volumen de Ventas Diarias ($ MXN)
               </h4>
             </div>
@@ -272,7 +272,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                 <p className="text-sm font-semibold text-white">
                   Sin ventas registradas en los últimos {rangeDays} días
                 </p>
-                <p className="text-xs text-[rgba(240,230,211,0.62)] max-w-sm">
+                <p className="text-xs text-[rgba(240,230,211,0.68)] max-w-sm">
                   Al cobrar la primera comanda en Caja verás aquí el volumen diario en tiempo real.
                 </p>
                 {onOpenPos && (
@@ -349,7 +349,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <UtensilsCrossed className="w-4 h-4 text-[#c8a84b]" />
-              <h4 className="font-serif font-bold text-base text-white">
+              <h4 className="font-serif font-bold text-base text-white text-balance">
                 Productos Más Vendidos
               </h4>
             </div>
@@ -364,7 +364,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                 className={`min-h-[32px] px-2.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                   productMetric === 'revenue'
                     ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
-                    : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
                 Ingresos
@@ -375,7 +375,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                 className={`min-h-[32px] px-2.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                   productMetric === 'units'
                     ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
-                    : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
                 Unidades
@@ -388,7 +388,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
               <p className="text-sm font-semibold text-white">
                 Sin productos vendidos en este rango
               </p>
-              <p className="text-xs text-[rgba(240,230,211,0.62)] mt-1 max-w-xs">
+              <p className="text-xs text-[rgba(240,230,211,0.68)] mt-1 max-w-xs">
                 El ranking de platillos y bebidas se actualizará automáticamente tras cada cobro.
               </p>
             </div>
@@ -450,7 +450,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                         <span className="font-mono font-bold text-white">
                           ${item.ingresos.toLocaleString('es-MX', { minimumFractionDigits: 0 })}
                         </span>
-                        <span className="text-[rgba(240,230,211,0.62)] ml-2">
+                        <span className="text-[rgba(240,230,211,0.68)] ml-2">
                           {item.unidades} uds · {sharePct}%
                         </span>
                       </div>

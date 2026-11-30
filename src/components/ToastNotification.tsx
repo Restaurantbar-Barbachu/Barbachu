@@ -1,5 +1,5 @@
 import React from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
 import type { OrderToastEvent, ToastVariant } from '../lib/securePosApi';
 
@@ -48,12 +48,11 @@ export const ToastNotification: React.FC<ToastNotificationProps> = ({
   onDismiss,
 }) => {
   return (
-    <MotionConfig reducedMotion="user">
-      <div
-        aria-live={toast?.variant === 'error' ? 'assertive' : 'polite'}
-        aria-atomic="true"
-        className="fixed bottom-24 sm:bottom-6 right-4 sm:right-6 z-50 pointer-events-none flex justify-end max-w-sm w-[calc(100vw-2rem)]"
-      >
+    <div
+      aria-live={toast?.variant === 'error' ? 'assertive' : 'polite'}
+      aria-atomic="true"
+      className="fixed bottom-24 sm:bottom-6 right-4 sm:right-6 z-50 pointer-events-none flex justify-end max-w-sm w-[calc(100vw-2rem)]"
+    >
         <AnimatePresence mode="wait">
           {toast && (() => {
             const style = VARIANT_STYLES[toast.variant] || VARIANT_STYLES.info;
@@ -91,15 +90,14 @@ export const ToastNotification: React.FC<ToastNotificationProps> = ({
                   type="button"
                   onClick={onDismiss}
                   aria-label="Cerrar notificación"
-                  className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[rgba(240,230,211,0.75)] hover:text-white flex items-center justify-center shrink-0 transition-colors"
+                  className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[rgba(240,230,211,0.75)] hover:text-white flex items-center justify-center shrink-0 transition-colors"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </motion.div>
             );
           })()}
         </AnimatePresence>
-      </div>
-    </MotionConfig>
+    </div>
   );
 };

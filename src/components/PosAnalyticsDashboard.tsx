@@ -157,10 +157,10 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
             <BarChart3 className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="font-serif font-bold text-xl text-white tracking-tight">
+            <h2 className="font-serif font-bold text-xl text-white tracking-tight text-balance">
               Panel de Desempeño en Tiempo Real
             </h2>
-            <p className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
+            <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
               Métricas operativas calculadas exclusivamente con tickets y comandas reales en Firestore.
             </p>
           </div>
@@ -173,10 +173,10 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
               key={r}
               type="button"
               onClick={() => setTimeRange(r)}
-              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-all duration-150 ${
+              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors duration-150 ${
                 timeRange === r
                   ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold shadow-sm'
-                  : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                  : 'text-[rgba(240,230,211,0.72)] hover:text-white'
               }`}
             >
               {r === 'hoy' ? 'Hoy' : r === 'semana' ? '7 Días' : '30 Días'}
@@ -188,7 +188,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
       {/* KPI Performance Cards Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
-          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.6)] font-semibold mb-1.5">
+          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">
             Ventas ({timeRange === 'hoy' ? 'Hoy' : timeRange === 'semana' ? '7 días' : '30 días'})
           </div>
           <div className="text-2xl lg:text-3xl font-semibold text-[#e8d090] tabular-nums">
@@ -200,7 +200,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
         </div>
 
         <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
-          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.6)] font-semibold mb-1.5">
+          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">
             Ticket Promedio
           </div>
           <div className="text-2xl lg:text-3xl font-semibold text-white tabular-nums">
@@ -212,7 +212,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
         </div>
 
         <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
-          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.6)] font-semibold mb-1.5">
+          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">
             Productos Vendidos
           </div>
           <div className="text-2xl lg:text-3xl font-semibold text-[#e8d090] tabular-nums">
@@ -224,7 +224,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
         </div>
 
         <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
-          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.6)] font-semibold mb-1.5">
+          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">
             Ocupación de Salón
           </div>
           <div className="text-2xl lg:text-3xl font-semibold text-[#25d366] tabular-nums">
@@ -248,12 +248,12 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
                 <Clock className="w-4 h-4 text-[#c8a84b]" />
               )}
               <div>
-                <h3 className="font-serif font-bold text-lg text-white">
+                <h3 className="font-serif font-bold text-lg text-white text-balance">
                   {salesChartType === 'daily'
                     ? 'Tendencia de Ventas Diarias ($ MXN)'
                     : 'Distribución por Hora ($ MXN)'}
                 </h3>
-                <p className="text-xs text-[rgba(240,230,211,0.68)]">
+                <p className="text-xs text-[rgba(240,230,211,0.72)]">
                   {salesChartType === 'daily'
                     ? 'Historial real de últimos 7 días'
                     : 'Comportamiento real por hora en el rango elegido'}
@@ -265,10 +265,10 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
               <button
                 type="button"
                 onClick={() => setSalesChartType('daily')}
-                className={`min-h-[36px] px-3 rounded-xl font-semibold transition-all ${
+                className={`min-h-[36px] px-3 rounded-xl font-semibold transition-colors ${
                   salesChartType === 'daily'
                     ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
-                    : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
                 Diario
@@ -276,10 +276,10 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
               <button
                 type="button"
                 onClick={() => setSalesChartType('hourly')}
-                className={`min-h-[36px] px-3 rounded-xl font-semibold transition-all ${
+                className={`min-h-[36px] px-3 rounded-xl font-semibold transition-colors ${
                   salesChartType === 'hourly'
                     ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
-                    : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
                 Por Hora
@@ -291,7 +291,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
             {!hasChartSales ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-6 rounded-2xl bg-white/[0.02] border border-dashed border-white/10">
                 <p className="text-sm font-semibold text-white">Sin ventas registradas aún en este periodo</p>
-                <p className="text-xs text-[rgba(240,230,211,0.6)] mt-1 max-w-sm">
+                <p className="text-xs text-[rgba(240,230,211,0.68)] mt-1 max-w-sm">
                   Las gráficas reflejarán automáticamente tus ingresos en cuanto se cobre la primera comanda en Caja.
                 </p>
               </div>
@@ -355,13 +355,13 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
           <div className="pb-3 border-b border-white/10 flex items-center gap-2.5">
             <CreditCard className="w-4 h-4 text-[#c8a84b]" />
             <div>
-              <h3 className="font-serif font-bold text-lg text-white">Métodos de Pago</h3>
-              <p className="text-xs text-[rgba(240,230,211,0.68)]">Participación porcentual real</p>
+              <h3 className="font-serif font-bold text-lg text-white text-balance">Métodos de Pago</h3>
+              <p className="text-xs text-[rgba(240,230,211,0.72)]">Participación porcentual real</p>
             </div>
           </div>
 
           {paymentBreakdownData.length === 0 ? (
-            <div className="h-60 flex items-center justify-center text-center px-4 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 text-xs text-[rgba(240,230,211,0.6)]">
+            <div className="h-60 flex items-center justify-center text-center px-4 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 text-xs text-[rgba(240,230,211,0.68)]">
               Sin cobros registrados en este periodo.
             </div>
           ) : (
@@ -425,8 +425,8 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
             <div className="flex items-center gap-2.5">
               <UtensilsCrossed className="w-4 h-4 text-[#c8a84b]" />
               <div>
-                <h3 className="font-serif font-bold text-lg text-white">Productos Más Vendidos</h3>
-                <p className="text-xs text-[rgba(240,230,211,0.68)]">Ranking real por ventas cobradas</p>
+                <h3 className="font-serif font-bold text-lg text-white text-balance">Productos Más Vendidos</h3>
+                <p className="text-xs text-[rgba(240,230,211,0.72)]">Ranking real por ventas cobradas</p>
               </div>
             </div>
 
@@ -434,10 +434,10 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
               <button
                 type="button"
                 onClick={() => setProductMetric('revenue')}
-                className={`min-h-[36px] px-3 rounded-xl font-semibold transition-all ${
+                className={`min-h-[36px] px-3 rounded-xl font-semibold transition-colors ${
                   productMetric === 'revenue'
                     ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
-                    : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
                 Ingreso ($)
@@ -445,10 +445,10 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
               <button
                 type="button"
                 onClick={() => setProductMetric('units')}
-                className={`min-h-[36px] px-3 rounded-xl font-semibold transition-all ${
+                className={`min-h-[36px] px-3 rounded-xl font-semibold transition-colors ${
                   productMetric === 'units'
                     ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
-                    : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
                 Unidades
@@ -457,7 +457,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
           </div>
 
           {topProductsData.length === 0 ? (
-            <div className="h-64 flex items-center justify-center text-center px-4 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 text-xs text-[rgba(240,230,211,0.6)]">
+            <div className="h-64 flex items-center justify-center text-center px-4 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 text-xs text-[rgba(240,230,211,0.68)]">
               Sin platillos vendidos aún en este periodo.
             </div>
           ) : (
@@ -508,14 +508,14 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
                       <span className="font-bold text-[#e8d090] tabular-nums w-5">#{idx + 1}</span>
                       <div className="truncate">
                         <span className="font-semibold text-white">{p.fullName}</span>
-                        <span className="text-xs text-[rgba(240,230,211,0.6)] ml-2 uppercase">
+                        <span className="text-xs text-[rgba(240,230,211,0.68)] ml-2 uppercase">
                           {p.categoria}
                         </span>
                       </div>
                     </div>
                     <div className="text-right tabular-nums shrink-0 pl-2">
                       <b className="text-[#e8d090]">${p.ingresos.toLocaleString('es-MX')}</b>
-                      <span className="text-xs text-[rgba(240,230,211,0.6)] ml-2">({p.unidades})</span>
+                      <span className="text-xs text-[rgba(240,230,211,0.68)] ml-2">({p.unidades})</span>
                     </div>
                   </div>
                 ))}
@@ -527,12 +527,12 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
         {/* Sales by Category */}
         <div className="lg:col-span-5 p-6 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-xl space-y-4">
           <div className="pb-3 border-b border-white/10">
-            <h3 className="font-serif font-bold text-lg text-white">Ventas por Categoría</h3>
-            <p className="text-xs text-[rgba(240,230,211,0.68)]">Familias del catálogo con mayor recaudación</p>
+            <h3 className="font-serif font-bold text-lg text-white text-balance">Ventas por Categoría</h3>
+            <p className="text-xs text-[rgba(240,230,211,0.72)]">Familias del catálogo con mayor recaudación</p>
           </div>
 
           {categorySalesData.length === 0 ? (
-            <div className="h-64 flex items-center justify-center text-center px-4 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 text-xs text-[rgba(240,230,211,0.6)]">
+            <div className="h-64 flex items-center justify-center text-center px-4 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 text-xs text-[rgba(240,230,211,0.68)]">
               Sin ventas por categoría registradas aún.
             </div>
           ) : (

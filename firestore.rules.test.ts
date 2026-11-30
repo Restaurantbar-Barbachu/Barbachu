@@ -203,4 +203,7 @@ assert.ok(rulesText.includes('.lower()'), 'Rules must normalize email case with 
 assert.ok(rulesText.includes('isValidOrderItem(items[items.size() - 1])'), 'Rules must validate trailing order items as well as head items');
 assert.ok(rulesText.includes("'pinHash'"), 'Staff user rules must validate salted pinHash field');
 assert.ok(rulesText.includes('incoming().totalSalesCents >= existing().totalSalesCents'), 'Shift rules must enforce monotonic sales totals for non-admin writes');
+const listGuardBlock = rulesText.slice(rulesText.indexOf('function canListWorkspaceDoc()'), rulesText.indexOf('function isValidOrderItemModifier('));
+assert.ok(!listGuardBlock.includes('existing().authorizedEmails is list'), 'canListWorkspaceDoc must remain statically query-provable without unprovable resource.data type assertions');
+
 

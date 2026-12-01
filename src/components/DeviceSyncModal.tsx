@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  CloudUpload,
   Copy,
   MonitorSmartphone,
   QrCode,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { DeviceConfig, DeviceStation, TerminalSession } from '../types';
+import type { QueuedOrderOp } from '../lib/offlineOrderQueue';
 import { DEVICE_STATION_NAMES } from '../storage';
 import { measureCloudLatencyMs } from '../lib/firebase';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -27,6 +29,9 @@ interface DeviceSyncModalProps {
   terminals: TerminalSession[];
   lastSyncMs: number | null;
   isAdmin: boolean;
+  queuedOrderOps?: QueuedOrderOp[];
+  isFlushingQueue?: boolean;
+  onFlushOfflineQueue?: () => Promise<void>;
   onUpdateDeviceStation: (station: DeviceStation, stationName: string, autoLockMinutes: number) => void;
   onForceSyncHeartbeat?: () => Promise<void>;
   onRemoveTerminal?: (deviceId: string) => Promise<void>;
@@ -61,6 +66,9 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
   terminals,
   lastSyncMs,
   isAdmin,
+  queuedOrderOps = [],
+  isFlushingQueue = false,
+  onFlushOfflineQueue,
   onUpdateDeviceStation,
   onForceSyncHeartbeat,
   onRemoveTerminal,
@@ -214,6 +222,51 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
               <div className="font-mono font-bold text-[#e8d090] text-sm mt-0.5 truncate">{deviceId}</div>
             </div>
           </div>
+        </div>
+
+        {/* IndexedDB Offline Sync Queue */}
+        <div className="p-4 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-[#c8a84b] uppercase tracking-wider inline-flex items-center gap-1.5">
+              <CloudUpload className="w-4 h-4" /> Cola Offline en IndexedDB ({queuedOrderOps.length})
+            </h4>
+            {onFlushOfflineQueue && queuedOrderOps.length > 0 && (
+              <button
+                type="button"
+                disabled={!isOnline || isFlushingQueue}
+                onClick={() => void onFlushOfflineQueue()}
+                className="min-h-[36px] px-3 rounded-xl bg-[#173c34] hover:bg-[#28584c] border border-[#25d366]/40 text-xs font-bold text-[#25d366] disabled:opacity-40 inline-flex items-center gap-1.5 transition-colors"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isFlushingQueue ? 'animate-spin' : ''}`} />
+                {isFlushingQueue ? 'Enviando...' : 'Sincronizar Cola'}
+              </button>
+            )}
+          </div>
+          {queuedOrderOps.length === 0 ? (
+            <p className="text-xs text-[rgba(240,230,211,0.68)]">
+              Todas las comandas están sincronizadas con Firestore. Si cae el WiFi, se guardarán aquí automáticamente y se enviarán al reconectar.
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+              {queuedOrderOps.map((op) => (
+                <div
+                  key={op.queueId}
+                  className="p-3 rounded-xl bg-[#e5a43b]/10 border border-[#e5a43b]/35 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">{op.summary}</div>
+                    <div className="text-[11px] text-[rgba(240,230,211,0.72)]">
+                      {formatRelativeAgo(op.queuedAt)} · Intentos: {op.attempts}
+                      {op.lastError ? ` · ${op.lastError}` : ''}
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-[#e5a43b]/20 text-[#eed889] text-[10px] font-bold uppercase shrink-0">
+                    Pendiente
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Station & Auto-Lock Configuration for Current Device */}

@@ -2,8 +2,10 @@ import { initializeApp } from 'firebase/app';
 import {
   connectAuthEmulator,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -370,9 +372,54 @@ export async function measureCloudLatencyMs(): Promise<number | null> {
   }
 }
 
+export function formatGoogleAuthError(error: unknown): string {
+  const errObj = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof errObj?.code === 'string' ? errObj.code.toLowerCase() : '';
+  const msg = error instanceof Error ? error.message : String(error || '');
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Se cerró la ventana de Google antes de completar el acceso.';
+  }
+  if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+    return 'El navegador bloqueó la ventana emergente de Google. Redirigiendo al acceso de Google...';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Error de red al conectar con Google. Revisa tu conexión WiFi o datos.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'Este dominio no está autorizado en Firebase Auth para iniciar sesión con Google.';
+  }
+  if (code === 'auth/user-disabled') {
+    return 'Esta cuenta de Google está deshabilitada. Contacta al administrador.';
+  }
+  return msg || 'No se pudo iniciar sesión con Google.';
+}
+
+export async function resolveGoogleRedirectResult(): Promise<User | null> {
+  try {
+    const res = await getRedirectResult(auth);
+    return res?.user ?? null;
+  } catch (error) {
+    console.warn('Google redirect sign-in notice:', formatGoogleAuthError(error));
+    return null;
+  }
+}
+
 export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      throw new Error('AUTH_REDIRECT_STARTED');
+    }
+    throw new Error(formatGoogleAuthError(error));
+  }
 }
 
 export async function signOutFirebase(): Promise<void> {

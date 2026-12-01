@@ -48,7 +48,7 @@ service cloud.firestore {
     }
 
     function isValidEmailList(listVal) {
-      return listVal is list && listVal.size() >= 1 && listVal.size() <= 20 && listVal[0] is string;
+      return listVal is list && listVal.size() >= 1 && listVal.size() <= 50 && listVal[0] is string;
     }
 
     function isWorkspaceMember() {
@@ -64,6 +64,11 @@ service cloud.firestore {
         existing().ownerUid == request.auth.uid ||
         (existing().authorizedEmails is list && userEmail() in existing().authorizedEmails)
       );
+    }
+
+    // Allows safe `get()` reads inside transactions when the document does not yet exist (resource == null)
+    function canGetWorkspaceDoc() {
+      return isVerified() && (resource == null || canReadWorkspaceDoc());
     }
 
     // Cost-optimized list guard (zero get/exists calls inside allow list, statically query-provable)
@@ -353,6 +358,29 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidDigitalMenuOrder(data) {
+      return data.keys().hasAll(['id', 'customerName', 'service', 'tableOrLocation', 'items', 'totalCents', 'status', 'source', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'customerName', 'customerPhone', 'service', 'tableOrLocation', 'note', 'items', 'totalCents', 'status', 'source', 'acceptedOrderId', 'acceptedBy', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 30)) &&
+        data['service'] in ['mesa', 'para_llevar', 'domicilio'] &&
+        data.tableOrLocation is string && data.tableOrLocation.size() >= 1 && data.tableOrLocation.size() <= 40 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 40 &&
+        isValidOrderItem(data.items[0]) &&
+        (data.items.size() == 1 || isValidOrderItem(data.items[data.items.size() - 1])) &&
+        data.totalCents is int && data.totalCents >= 100 && data.totalCents <= 5000000 &&
+        data.status in ['pending_pos', 'accepted', 'rejected'] &&
+        data.source == 'menu_digital' &&
+        (!('acceptedOrderId' in data) || (data.acceptedOrderId is string && data.acceptedOrderId.size() <= 128)) &&
+        (!('acceptedBy' in data) || (data.acceptedBy is string && data.acceptedBy.size() <= 80)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -401,7 +429,7 @@ service cloud.firestore {
 
     // Global POS configuration & permissions
     match /pos_config/{configId} {
-      allow get: if isValidId(configId) && canReadWorkspaceDoc();
+      allow get: if isValidId(configId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(configId) &&
         isAdmin() &&
@@ -439,7 +467,7 @@ service cloud.firestore {
 
     // Live Orders & KDS
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && canReadWorkspaceDoc();
+      allow get: if isValidId(orderId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(orderId) &&
         isVerified() &&
@@ -467,7 +495,7 @@ service cloud.firestore {
 
     // Sales & Tickets
     match /sales/{saleId} {
-      allow get: if isValidId(saleId) && canReadWorkspaceDoc();
+      allow get: if isValidId(saleId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(saleId) &&
         isVerified() &&
@@ -484,7 +512,7 @@ service cloud.firestore {
 
     // Cash Shifts
     match /shifts/{shiftId} {
-      allow get: if isValidId(shiftId) && canReadWorkspaceDoc();
+      allow get: if isValidId(shiftId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(shiftId) &&
         isVerified() &&
@@ -512,7 +540,7 @@ service cloud.firestore {
 
     // Ingredient Inventory
     match /inventory/{itemId} {
-      allow get: if isValidId(itemId) && canReadWorkspaceDoc();
+      allow get: if isValidId(itemId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(itemId) &&
         isAdmin() &&
@@ -534,7 +562,7 @@ service cloud.firestore {
 
     // Inventory Movements (append-only)
     match /inventory_movements/{movementId} {
-      allow get: if isValidId(movementId) && canReadWorkspaceDoc();
+      allow get: if isValidId(movementId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(movementId) &&
         isVerified() &&
@@ -546,7 +574,7 @@ service cloud.firestore {
 
     // Staff directory & hashed PINs
     match /staff_users/{staffId} {
-      allow get: if isValidId(staffId) && canReadWorkspaceDoc();
+      allow get: if isValidId(staffId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(staffId) && isAdmin() &&
         isValidStaffUser(incoming()) &&
@@ -559,7 +587,7 @@ service cloud.firestore {
 
     // Time Clock attendance records
     match /staff_clock/{clockId} {
-      allow get: if isValidId(clockId) && canReadWorkspaceDoc();
+      allow get: if isValidId(clockId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(clockId) &&
         isVerified() &&
@@ -583,7 +611,7 @@ service cloud.firestore {
 
     // Operational Audit Logs (strictly append-only)
     match /audit_logs/{auditId} {
-      allow get: if isValidId(auditId) && canReadWorkspaceDoc();
+      allow get: if isValidId(auditId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(auditId) &&
         isVerified() &&
@@ -595,7 +623,7 @@ service cloud.firestore {
 
     // Connected employee terminals & multi-device sync heartbeats
     match /pos_terminals/{terminalId} {
-      allow get: if isValidId(terminalId) && canReadWorkspaceDoc();
+      allow get: if isValidId(terminalId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(terminalId) &&
         isVerified() &&
@@ -611,6 +639,30 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (isAdmin() || canReadWorkspaceDoc());
       allow delete: if isValidId(terminalId) && isAdmin();
+    }
+
+    // Incoming customer orders submitted from the public digital menu
+    match /digital_menu_orders/{orderId} {
+      allow get: if isValidId(orderId) && isVerified();
+      allow list: if isVerified() && existing().source == 'menu_digital';
+      allow create: if isValidId(orderId) &&
+        isValidDigitalMenuOrder(incoming()) &&
+        incoming().id == orderId &&
+        incoming().status == 'pending_pos' &&
+        !('acceptedOrderId' in incoming()) &&
+        !('acceptedBy' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) &&
+        isVerified() &&
+        isValidDigitalMenuOrder(incoming()) &&
+        existing().status == 'pending_pos' &&
+        incoming().status in ['accepted', 'rejected'] &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedOrderId', 'acceptedBy', 'updatedAt']);
+      allow delete: if isValidId(orderId) && isAdmin();
     }
   }
 }

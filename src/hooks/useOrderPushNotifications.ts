@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Order } from '../types';
+import type { DigitalMenuOrder, Order } from '../types';
 import {
+  buildDigitalMenuOrderNotificationPayload,
   buildNewOrderNotificationPayload,
   detectNewlyArrivedOrders,
   dispatchServiceWorkerNotification,
   getBrowserNotificationPermission,
   getServiceWorkerPushStatus,
   loadPushPrefs,
+  MENU_ORDERS_BROADCAST_CHANNEL,
   playOrderAlertChime,
   requestPushNotificationPermissionAndSubscribe,
   savePushPrefs,
@@ -17,16 +19,20 @@ import {
 } from '../lib/pushNotifications';
 import type { ToastVariant } from '../lib/securePosApi';
 
+export type NotificationTargetView = 'kitchen' | 'pos' | 'menu_orders';
+
 interface UseOrderPushNotificationsParams {
   orders: Order[];
+  digitalMenuOrders?: DigitalMenuOrder[];
   workspaceReady: boolean;
-  defaultTargetView?: 'kitchen' | 'pos';
+  defaultTargetView?: NotificationTargetView;
   onNotifyToast: (msg: string, variant?: ToastVariant, detail?: string) => void;
-  onNotificationNavigate?: (params: { orderId: string; targetView: 'kitchen' | 'pos' }) => void;
+  onNotificationNavigate?: (params: { orderId: string; targetView: NotificationTargetView }) => void;
 }
 
 export function useOrderPushNotifications({
   orders,
+  digitalMenuOrders = [],
   workspaceReady,
   defaultTargetView = 'kitchen',
   onNotifyToast,
@@ -49,7 +55,9 @@ export function useOrderPushNotifications({
   });
 
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const knownMenuOrderIdsRef = useRef<Set<string>>(new Set());
   const hydratedRef = useRef<boolean>(false);
+  const menuHydratedRef = useRef<boolean>(false);
   const onNotificationNavigateRef = useRef(onNotificationNavigate);
   onNotificationNavigateRef.current = onNotificationNavigate;
 
@@ -72,7 +80,12 @@ export function useOrderPushNotifications({
       if (!data || typeof data !== 'object') return;
       if (data.type === 'OPEN_ORDER_FROM_NOTIFICATION') {
         const orderId = typeof data.orderId === 'string' ? data.orderId : '';
-        const targetView = data.targetView === 'pos' ? 'pos' : 'kitchen';
+        const targetView: NotificationTargetView =
+          data.targetView === 'menu_orders'
+            ? 'menu_orders'
+            : data.targetView === 'pos'
+              ? 'pos'
+              : 'kitchen';
         onNotificationNavigateRef.current?.({ orderId, targetView });
       } else if (data.type === 'PUSH_SUBSCRIPTION_CHANGED') {
         void refreshPushStatus();
@@ -83,13 +96,59 @@ export function useOrderPushNotifications({
     return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
   }, [refreshPushStatus]);
 
-  // Reset hydration gate when workspace logs out
+  // Reset hydration gates when workspace logs out
   useEffect(() => {
     if (!workspaceReady) {
       hydratedRef.current = false;
+      menuHydratedRef.current = false;
       knownOrderIdsRef.current = new Set();
+      knownMenuOrderIdsRef.current = new Set();
     }
   }, [workspaceReady]);
+
+  const emitDigitalMenuOrderAlert = useCallback(
+    (menuOrder: DigitalMenuOrder) => {
+      if (!prefs.enabled) return;
+      const payload = buildDigitalMenuOrderNotificationPayload(menuOrder);
+      onNotifyToast(payload.title, 'info', payload.body);
+
+      if (prefs.soundEnabled) {
+        playOrderAlertChime(true);
+      }
+
+      const currentPerm = getBrowserNotificationPermission();
+      setPermission(currentPerm);
+      if (currentPerm === 'granted') {
+        void dispatchServiceWorkerNotification(payload, { messageType: 'NEW_MENU_ORDER' });
+      }
+    },
+    [onNotifyToast, prefs.enabled, prefs.soundEnabled]
+  );
+
+  // Instant cross-tab notification from public MenuView via BroadcastChannel
+  useEffect(() => {
+    if (!workspaceReady || typeof BroadcastChannel === 'undefined') return;
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel(MENU_ORDERS_BROADCAST_CHANNEL);
+      channel.onmessage = (event: MessageEvent) => {
+        const msg = event.data as { type?: string; menuOrder?: DigitalMenuOrder } | null;
+        if (!msg || msg.type !== 'NEW_MENU_ORDER' || !msg.menuOrder) return;
+        if (knownMenuOrderIdsRef.current.has(msg.menuOrder.id)) return;
+        knownMenuOrderIdsRef.current.add(msg.menuOrder.id);
+        emitDigitalMenuOrderAlert(msg.menuOrder);
+      };
+    } catch {
+      channel = null;
+    }
+    return () => {
+      try {
+        channel?.close();
+      } catch {
+        // Ignore channel close errors
+      }
+    };
+  }, [workspaceReady, emitDigitalMenuOrderAlert]);
 
   // Detect genuinely new incoming POS orders after initial Firestore hydration
   useEffect(() => {
@@ -105,7 +164,6 @@ export function useOrderPushNotifications({
       stationFilter: prefs.stationFilter,
     });
 
-    // Update known order IDs to reflect current snapshot
     const nextKnown = new Set(knownOrderIdsRef.current);
     for (const o of orders) {
       nextKnown.add(o.id);
@@ -116,9 +174,10 @@ export function useOrderPushNotifications({
 
     const currentPerm = getBrowserNotificationPermission();
     setPermission(currentPerm);
+    const resolvedPosView: 'kitchen' | 'pos' = defaultTargetView === 'pos' ? 'pos' : 'kitchen';
 
     for (const newOrder of arrived) {
-      const payload = buildNewOrderNotificationPayload(newOrder, defaultTargetView);
+      const payload = buildNewOrderNotificationPayload(newOrder, resolvedPosView);
       onNotifyToast(payload.title, 'info', payload.body);
 
       if (prefs.soundEnabled) {
@@ -130,6 +189,31 @@ export function useOrderPushNotifications({
       }
     }
   }, [orders, workspaceReady, prefs.enabled, prefs.soundEnabled, prefs.stationFilter, defaultTargetView, onNotifyToast]);
+
+  // Detect newly arrived customer orders from the digital menu
+  useEffect(() => {
+    if (!workspaceReady) return;
+
+    if (!menuHydratedRef.current) {
+      knownMenuOrderIdsRef.current = new Set(digitalMenuOrders.map((o) => o.id));
+      menuHydratedRef.current = true;
+      return;
+    }
+
+    const newlyArrived = digitalMenuOrders.filter(
+      (mo) => mo.status === 'pending_pos' && !knownMenuOrderIdsRef.current.has(mo.id)
+    );
+
+    const nextKnown = new Set(knownMenuOrderIdsRef.current);
+    for (const mo of digitalMenuOrders) {
+      nextKnown.add(mo.id);
+    }
+    knownMenuOrderIdsRef.current = nextKnown;
+
+    for (const menuOrder of newlyArrived) {
+      emitDigitalMenuOrderAlert(menuOrder);
+    }
+  }, [digitalMenuOrders, workspaceReady, emitDigitalMenuOrderAlert]);
 
   const updatePrefs = useCallback((patch: Partial<PushNotificationPrefs>) => {
     setPrefs((prev) => {
@@ -150,7 +234,7 @@ export function useOrderPushNotifications({
         'Notificaciones push activadas',
         'confirmed',
         res.swActive
-          ? 'El Service Worker alertará al personal cuando llegue un nuevo pedido.'
+          ? 'El Service Worker alertará al personal cuando llegue un nuevo pedido o comanda.'
           : 'Alertas del navegador habilitadas para nuevos pedidos.'
       );
       return true;

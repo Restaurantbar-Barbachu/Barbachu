@@ -1,13 +1,59 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, WifiOff, X } from 'lucide-react';
+import { CloudUpload, Download, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePwaStatus';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import {
+  getQueuedOrderOpsCount,
+  OFFLINE_QUEUE_EVENT,
+  subscribeQueueUpdates,
+} from '../lib/offlineOrderQueue';
 
 export const OfflineIndicator: React.FC = () => {
   const isOnline = useOnlineStatus();
+  const [queuedCount, setQueuedCount] = useState<number>(0);
 
-  if (isOnline) return null;
+  useEffect(() => {
+    let active = true;
+    void getQueuedOrderOpsCount().then((c) => {
+      if (active) setQueuedCount(c);
+    });
+    const unsub = subscribeQueueUpdates((ops) => {
+      if (active) setQueuedCount(ops.length);
+    });
+    const onQueueEvent = () => {
+      void getQueuedOrderOpsCount().then((c) => {
+        if (active) setQueuedCount(c);
+      });
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener(OFFLINE_QUEUE_EVENT, onQueueEvent);
+    }
+    return () => {
+      active = false;
+      unsub();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueueEvent);
+      }
+    };
+  }, []);
+
+  if (isOnline && queuedCount === 0) return null;
+
+  if (isOnline && queuedCount > 0) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="w-full bg-[#173c34]/95 border-b border-[#c8a84b]/50 px-3 py-1.5 flex items-center justify-center gap-2 text-xs font-semibold text-[#e8d090] text-center"
+      >
+        <CloudUpload className="w-3.5 h-3.5 text-[#c8a84b] animate-pulse shrink-0" />
+        <span>
+          Reconectado · Sincronizando {queuedCount} comanda{queuedCount === 1 ? '' : 's'} en cola...
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -16,7 +62,11 @@ export const OfflineIndicator: React.FC = () => {
       className="w-full bg-[#1a160c] border-b border-[#e5a43b]/45 px-3 py-1.5 flex items-center justify-center gap-2 text-xs font-semibold text-[#eed889] text-center"
     >
       <WifiOff className="w-3.5 h-3.5 text-[#e5a43b] shrink-0" />
-      <span>Modo Offline activo · Caché local disponible</span>
+      <span>
+        {queuedCount > 0
+          ? `Modo Offline activo · ${queuedCount} comanda${queuedCount === 1 ? '' : 's'} en cola local (IndexedDB)`
+          : 'Modo Offline activo · Caché local disponible'}
+      </span>
     </div>
   );
 };

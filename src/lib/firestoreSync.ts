@@ -12,6 +12,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   startAfter,
   Timestamp,
   updateDoc,
@@ -29,10 +30,13 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
+import { isTransientNetworkError } from './offlineOrderQueue';
 import type {
   AuditLogEntry,
   CashShift,
   DeviceStation,
+  DigitalMenuOrder,
+  DigitalMenuServiceType,
   InventoryItem,
   InventoryMovement,
   Order,
@@ -98,7 +102,7 @@ export function ensureEmailList(emails: string[] | undefined, extraEmail?: strin
       set.add(e.trim().toLowerCase());
     }
   }
-  return Array.from(set).slice(0, 20);
+  return Array.from(set).slice(0, 50);
 }
 
 export function tsToIso(val: unknown): string {
@@ -530,8 +534,12 @@ async function runBootstrapWorkspace(user: User): Promise<{
 
     workspaceOwnerUid = configResult.ownerUid;
     if (configResult.alreadyExists) {
-      if (isBootstrapAdmin && configResult.authorizedEmails.length > 1) {
-        void reconcileMissingAuthorizedEmails(configResult.authorizedEmails);
+      if (isAdmin || isBootstrapAdmin) {
+        void reconcileMissingAuthorizedEmails(configResult.authorizedEmails, {
+          callerUid: user.uid,
+          callerEmail: email,
+          isBootstrapAdmin,
+        });
       }
       return { isAdmin, authorized: true, seeded: false, workspaceOwnerUid };
     }
@@ -660,6 +668,7 @@ export interface WorkspaceCallbacks {
   onClock: (records: TimeClockRecord[]) => void;
   onAudit: (entries: AuditLogEntry[]) => void;
   onError: (err: Error) => void;
+  onWarning?: (path: string, err: Error) => void;
 }
 
 export function subscribePosWorkspace(
@@ -695,6 +704,12 @@ export function subscribePosWorkspace(
     } catch (caught) {
       callbacks.onError(caught instanceof Error ? caught : new Error(String(caught)));
     }
+  };
+
+  const reportWarn = (path: string) => (err: unknown) => {
+    const errorObj = err instanceof Error ? err : new Error(String(err || 'Error de sincronización'));
+    console.warn(`Non-fatal Firestore listener notice [${path}]:`, errorObj.message);
+    callbacks.onWarning?.(path, errorObj);
   };
 
   const unsubs: (() => void)[] = [];
@@ -813,12 +828,12 @@ export function subscribePosWorkspace(
           fallbackSalesUnsub = onSnapshot(
             scopedQuery('sales', undefined, WORKSPACE_PAGE_LIMITS.sales),
             handleSalesSnap,
-            reportErr(OperationType.LIST, 'sales')
+            reportWarn('sales')
           );
           unsubs.push(fallbackSalesUnsub);
           return;
         }
-        reportErr(OperationType.LIST, 'sales')(err);
+        reportWarn('sales')(err);
       }
     )
   );
@@ -971,12 +986,12 @@ export function subscribePosWorkspace(
           fallbackMovUnsub = onSnapshot(
             scopedQuery('inventory_movements', undefined, WORKSPACE_PAGE_LIMITS.inventoryMovements),
             handleMovementsSnap,
-            reportErr(OperationType.LIST, 'inventory_movements')
+            reportWarn('inventory_movements')
           );
           unsubs.push(fallbackMovUnsub);
           return;
         }
-        reportErr(OperationType.LIST, 'inventory_movements')(err);
+        reportWarn('inventory_movements')(err);
       }
     )
   );
@@ -1036,12 +1051,12 @@ export function subscribePosWorkspace(
           fallbackClockUnsub = onSnapshot(
             scopedQuery('staff_clock', undefined, WORKSPACE_PAGE_LIMITS.staffClock),
             handleClockSnap,
-            reportErr(OperationType.LIST, 'staff_clock')
+            reportWarn('staff_clock')
           );
           unsubs.push(fallbackClockUnsub);
           return;
         }
-        reportErr(OperationType.LIST, 'staff_clock')(err);
+        reportWarn('staff_clock')(err);
       }
     )
   );
@@ -1062,12 +1077,12 @@ export function subscribePosWorkspace(
           fallbackAuditUnsub = onSnapshot(
             scopedQuery('audit_logs', undefined, WORKSPACE_PAGE_LIMITS.auditLogs),
             handleAuditSnap,
-            reportErr(OperationType.LIST, 'audit_logs')
+            reportWarn('audit_logs')
           );
           unsubs.push(fallbackAuditUnsub);
           return;
         }
-        reportErr(OperationType.LIST, 'audit_logs')(err);
+        reportWarn('audit_logs')(err);
       }
     )
   );
@@ -1483,8 +1498,8 @@ export async function fsDeleteProduct(
   }
 }
 
-function isOfflineTransactionError(_error: unknown): boolean {
-  return typeof navigator !== 'undefined' && navigator.onLine === false;
+function isOfflineTransactionError(error: unknown): boolean {
+  return isTransientNetworkError(error);
 }
 
 export async function fsSaveOrder(
@@ -2453,11 +2468,53 @@ function buildSanitizedPosConfigDoc(
 
 let didReconcileAuthorizedEmails = false;
 
-async function reconcileMissingAuthorizedEmails(targetEmails: string[]): Promise<void> {
-  if (didReconcileAuthorizedEmails) return;
+async function reconcileMissingAuthorizedEmails(
+  targetEmails: string[],
+  options?: { callerUid?: string; callerEmail?: string; isBootstrapAdmin?: boolean; force?: boolean }
+): Promise<{ emails: string[]; updatedCollections: number }> {
+  if (didReconcileAuthorizedEmails && !options?.force) {
+    return { emails: ensureEmailList(targetEmails), updatedCollections: 0 };
+  }
   didReconcileAuthorizedEmails = true;
-  const emails = ensureEmailList(targetEmails);
-  if (emails.length <= 1) return;
+
+  const discoveredEmails = new Set<string>(ensureEmailList(targetEmails, options?.callerEmail));
+  try {
+    const staffSnap = await getDocs(query(collection(db, 'staff_users'), limit(100)));
+    for (const d of staffSnap.docs) {
+      const em = d.data()?.email;
+      if (typeof em === 'string' && em.trim()) {
+        discoveredEmails.add(em.trim().toLowerCase());
+      }
+    }
+  } catch {
+    // Continue with provided list if staff_users cannot be read yet
+  }
+
+  const emails = ensureEmailList(Array.from(discoveredEmails));
+
+  // Ensure pos_config/main also reflects any newly discovered staff_users emails or lowercase normalization
+  try {
+    const cfgRef = doc(db, 'pos_config', 'main');
+    const cfgSnap = await getDoc(cfgRef);
+    if (cfgSnap.exists()) {
+      const currentRaw = Array.isArray(cfgSnap.data()?.authorizedEmails)
+        ? (cfgSnap.data().authorizedEmails as unknown[]).map((e) => String(e).trim())
+        : [];
+      const currentSet = new Set(currentRaw);
+      const needsCfgUpdate =
+        emails.some((em) => !currentSet.has(em)) || currentRaw.some((em) => em !== em.toLowerCase());
+      if (needsCfgUpdate) {
+        await updateDoc(cfgRef, {
+          authorizedEmails: emails,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch {
+    // Ignore non-fatal pos_config repair error
+  }
+
+  if (emails.length === 0) return { emails, updatedCollections: 0 };
 
   const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
   const buildColUpdate = (colName: (typeof colsToSync)[number]): Record<string, unknown> => {
@@ -2471,16 +2528,28 @@ async function reconcileMissingAuthorizedEmails(targetEmails: string[]): Promise
     return updateData;
   };
 
+  let updatedCollections = 0;
   for (const colName of colsToSync) {
     try {
-      const snap = await getDocs(query(collection(db, colName), limit(500)));
+      const colQ =
+        options?.isBootstrapAdmin || !options?.callerEmail
+          ? query(collection(db, colName), limit(500))
+          : query(
+              collection(db, colName),
+              where('authorizedEmails', 'array-contains', options.callerEmail.toLowerCase()),
+              limit(500)
+            );
+      const snap = await getDocs(colQ);
       if (snap.empty) continue;
       const missingDocs = snap.docs.filter((d) => {
-        const existingList = Array.isArray(d.data().authorizedEmails)
-          ? (d.data().authorizedEmails as string[]).map((e) => String(e).toLowerCase())
+        const rawList = Array.isArray(d.data().authorizedEmails)
+          ? (d.data().authorizedEmails as unknown[]).map((e) => String(e).trim())
           : [];
-        return emails.some((em) => !existingList.includes(em));
+        const lowerSet = new Set(rawList.map((e) => e.toLowerCase()));
+        return emails.some((em) => !lowerSet.has(em)) || rawList.some((e) => e !== e.toLowerCase());
       });
+      if (missingDocs.length === 0) continue;
+      updatedCollections += 1;
       for (let i = 0; i < missingDocs.length; i += 400) {
         const slice = missingDocs.slice(i, i + 400);
         const batch = writeBatch(db);
@@ -2497,6 +2566,39 @@ async function reconcileMissingAuthorizedEmails(targetEmails: string[]): Promise
       // Non-fatal background reconciliation
     }
   }
+  return { emails, updatedCollections };
+}
+
+export async function fsSyncAuthorizedStaffEmails(
+  user: User,
+  auditEntry?: AuditLogEntry,
+  knownEmails: string[] = []
+): Promise<{ emails: string[]; updatedCollections: number }> {
+  const callerEmail = (user.email || '').toLowerCase();
+  const isBootstrapAdmin = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+
+  let cfgEmails: string[] = [];
+  try {
+    const cfgSnap = await getDoc(doc(db, 'pos_config', 'main'));
+    if (cfgSnap.exists() && Array.isArray(cfgSnap.data()?.authorizedEmails)) {
+      cfgEmails = cfgSnap.data().authorizedEmails as string[];
+    }
+  } catch {
+    // Fallback to knownEmails
+  }
+
+  const mergedSeed = ensureEmailList([...cfgEmails, ...knownEmails], callerEmail);
+  const result = await reconcileMissingAuthorizedEmails(mergedSeed, {
+    callerUid: user.uid,
+    callerEmail,
+    isBootstrapAdmin,
+    force: true,
+  });
+
+  if (auditEntry) {
+    void fsRecordAudit(auditEntry, user, result.emails).catch(() => undefined);
+  }
+  return result;
 }
 
 export async function fsUpdatePosPermissionsAndEmails(
@@ -2961,7 +3063,8 @@ export async function fsVerifyEmployeePinFromFirestore(
   staffId: string,
   enteredPin: string,
   user: User,
-  authorizedEmails: string[]
+  authorizedEmails: string[],
+  fallbackUsers?: PosUser[]
 ): Promise<{ ok: boolean; user?: PosUser; error?: string }> {
   const cleanPin = String(enteredPin || '').trim();
   if (!isValidFourDigitPin(cleanPin)) {
@@ -2971,16 +3074,56 @@ export async function fsVerifyEmployeePinFromFirestore(
   const cleanStaffId = sanitizeFirestoreId(staffId, 'usr');
   const staffRef = doc(db, 'staff_users', cleanStaffId);
 
+  const fallbackVerify = async (): Promise<{ ok: boolean; user?: PosUser; error?: string } | null> => {
+    const candidate = (fallbackUsers || []).find(
+      (u) => u.id === staffId || sanitizeFirestoreId(u.id, 'usr') === cleanStaffId
+    );
+    if (!candidate) return null;
+    const valid = await verifyPinSecret(cleanPin, candidate.pinHash, candidate.pin);
+    if (!valid) {
+      return { ok: false, error: 'PIN incorrecto. Verifica tus 4 dígitos.' };
+    }
+    return {
+      ok: true,
+      user: {
+        ...candidate,
+        pin: '****',
+        mustChangePin: Boolean(candidate.mustChangePin || isWeakDefaultPin(cleanPin)),
+      },
+    };
+  };
+
   try {
-    let snap;
+    let snap = null;
     try {
       snap = await getDocFromServer(staffRef);
     } catch {
-      snap = await getDoc(staffRef);
+      try {
+        snap = await getDoc(staffRef);
+      } catch {
+        snap = null;
+      }
     }
 
-    if (!snap.exists()) {
-      return { ok: false, error: 'Empleado no encontrado en Firestore.' };
+    if (!snap || !snap.exists()) {
+      const fallbackRes = await fallbackVerify();
+      if (fallbackRes) {
+        if (fallbackRes.ok && fallbackRes.user) {
+          const aud: AuditLogEntry = {
+            id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            at: new Date().toISOString(),
+            user: fallbackRes.user.name,
+            action: 'Acceso de empleado (PIN)',
+            detail: `${fallbackRes.user.name} (${fallbackRes.user.role.toUpperCase()} · ${fallbackRes.user.area}) autenticó sesión en terminal`,
+          };
+          void fsRecordAudit(aud, user, authorizedEmails).catch(() => undefined);
+        }
+        return fallbackRes;
+      }
+      return {
+        ok: false,
+        error: snap === null ? 'No se pudo consultar el empleado en Firestore.' : 'Empleado no encontrado en Firestore.',
+      };
     }
 
     const data = snap.data();
@@ -3006,18 +3149,14 @@ export async function fsVerifyEmployeePinFromFirestore(
       detail: `${verifiedUser.name} (${verifiedUser.role.toUpperCase()} · ${verifiedUser.area}) autenticó sesión en terminal`,
     };
 
-    const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
-    const audRef = doc(db, 'audit_logs', audId);
-    await runTransaction(db, async (tx) => {
-      const audSnap = await tx.get(audRef);
-      if (!audSnap.exists()) {
-        tx.set(audRef, buildAuditPayload(auditEntry, user.uid, authorizedEmails));
-      }
-    });
+    // Never block employee POS sign-in on audit log persistence
+    void fsRecordAudit(auditEntry, user, authorizedEmails).catch(() => undefined);
 
     return { ok: true, user: verifiedUser };
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, `staff_users/${cleanStaffId}`);
+    const fallbackRes = await fallbackVerify();
+    if (fallbackRes) return fallbackRes;
+    console.warn('fsVerifyEmployeePinFromFirestore error:', error);
     return { ok: false, error: 'No se pudo verificar el PIN con Firestore.' };
   }
 }
@@ -3025,12 +3164,32 @@ export async function fsVerifyEmployeePinFromFirestore(
 export async function fsVerifyAnyAdminPinFromFirestore(
   enteredPin: string,
   user: User,
-  authorizedEmails: string[]
+  authorizedEmails: string[],
+  fallbackUsers?: PosUser[]
 ): Promise<{ ok: boolean; user?: PosUser; error?: string }> {
   const cleanPin = String(enteredPin || '').trim();
   if (!isValidFourDigitPin(cleanPin)) {
     return { ok: false, error: 'El PIN debe tener 4 dígitos numéricos.' };
   }
+
+  const fallbackAdminVerify = async (): Promise<{ ok: boolean; user?: PosUser; error?: string } | null> => {
+    const admins = (fallbackUsers || []).filter((u) => u.role === 'admin');
+    for (const adm of admins) {
+      const valid = await verifyPinSecret(cleanPin, adm.pinHash, adm.pin);
+      if (valid) {
+        return {
+          ok: true,
+          user: {
+            ...adm,
+            role: 'admin',
+            pin: '****',
+            mustChangePin: Boolean(adm.mustChangePin || isWeakDefaultPin(cleanPin)),
+          },
+        };
+      }
+    }
+    return null;
+  };
 
   try {
     const callerEmail = (user.email || '').toLowerCase();
@@ -3048,7 +3207,11 @@ export async function fsVerifyAnyAdminPinFromFirestore(
       const snap = await getDocs(q);
       docs = snap.docs;
     } catch (indexErr) {
-      if (!isMissingIndexError(indexErr)) throw indexErr;
+      if (!isMissingIndexError(indexErr)) {
+        const fb = await fallbackAdminVerify();
+        if (fb) return fb;
+        throw indexErr;
+      }
       const fallbackQ = isBootstrap
         ? query(collection(db, 'staff_users'), limit(100))
         : query(
@@ -3079,20 +3242,17 @@ export async function fsVerifyAnyAdminPinFromFirestore(
           action: 'Autorización de Administrador (PIN)',
           detail: `${verifiedAdmin.name} desbloqueó módulo administrativo`,
         };
-        const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
-        const audRef = doc(db, 'audit_logs', audId);
-        await runTransaction(db, async (tx) => {
-          const audSnap = await tx.get(audRef);
-          if (!audSnap.exists()) {
-            tx.set(audRef, buildAuditPayload(auditEntry, user.uid, authorizedEmails));
-          }
-        });
+        void fsRecordAudit(auditEntry, user, authorizedEmails).catch(() => undefined);
         return { ok: true, user: verifiedAdmin };
       }
     }
+    const fb = await fallbackAdminVerify();
+    if (fb) return fb;
     return { ok: false, error: 'PIN de administrador incorrecto.' };
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'staff_users?role=admin');
+    const fb = await fallbackAdminVerify();
+    if (fb) return fb;
+    console.warn('fsVerifyAnyAdminPinFromFirestore error:', error);
     return { ok: false, error: 'No se pudo validar el PIN de administrador.' };
   }
 }
@@ -3255,4 +3415,182 @@ export function subscribeFirestoreSyncPulse(onSynced: (syncedAtMs: number) => vo
   return onSnapshotsInSync(db, () => {
     onSynced(Date.now());
   });
+}
+
+// -----------------------------------------------------------------------------
+// Digital Menu Incoming Orders (/digital_menu_orders)
+// -----------------------------------------------------------------------------
+
+function mapDigitalMenuOrderDoc(d: QueryDocumentSnapshot<DocumentData>): DigitalMenuOrder {
+  const x = d.data();
+  return {
+    id: String(x.id || d.id),
+    customerName: String(x.customerName || 'Cliente'),
+    customerPhone: typeof x.customerPhone === 'string' && x.customerPhone ? x.customerPhone : undefined,
+    service:
+      x.service === 'domicilio' || x.service === 'para_llevar' || x.service === 'mesa'
+        ? x.service
+        : 'mesa',
+    tableOrLocation: String(x.tableOrLocation || 'Mesa'),
+    note: typeof x.note === 'string' && x.note ? x.note : undefined,
+    items: Array.isArray(x.items)
+      ? x.items.map((it: OrderItem, idx: number) => ({
+          ...it,
+          lineId: it.lineId || `${it.key}-${idx}`,
+          note: it.note || '',
+          station: it.station === 'barra' ? 'barra' : 'cocina',
+          itemStatus: it.itemStatus || 'pending',
+        }))
+      : [],
+    totalCents: Number(x.totalCents) || 0,
+    status:
+      x.status === 'accepted' || x.status === 'rejected' || x.status === 'pending_pos'
+        ? x.status
+        : 'pending_pos',
+    source: 'menu_digital',
+    acceptedOrderId: typeof x.acceptedOrderId === 'string' ? x.acceptedOrderId : undefined,
+    acceptedBy: typeof x.acceptedBy === 'string' ? x.acceptedBy : undefined,
+    createdAt: tsToIso(x.createdAt),
+    updatedAt: tsToIso(x.updatedAt),
+  };
+}
+
+export async function fsSubmitDigitalMenuOrder(input: {
+  customerName: string;
+  customerPhone?: string;
+  service: DigitalMenuServiceType;
+  tableOrLocation: string;
+  note?: string;
+  items: OrderItem[];
+  totalCents: number;
+}): Promise<DigitalMenuOrder> {
+  const cleanId = sanitizeFirestoreId(
+    `dmo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    'dmo'
+  );
+  const cleanCustomer = boundStr(input.customerName, 80, 'Cliente') || 'Cliente';
+  const cleanLocation = boundStr(input.tableOrLocation, 40, 'Mesa') || 'Mesa';
+  const cleanPhone = input.customerPhone ? boundStr(input.customerPhone, 30) : '';
+  const cleanNote = input.note ? boundStr(input.note, 300) : '';
+  const cleanItems = sanitizeOrderItemsForFirestore(input.items.slice(0, 40));
+  const safeTotal = Math.min(5_000_000, Math.max(100, Math.round(Number(input.totalCents) || 100)));
+
+  if (cleanItems.length === 0) {
+    throw new Error('Agrega al menos un platillo o bebida a tu pedido.');
+  }
+
+  const payload: Record<string, unknown> = {
+    id: cleanId,
+    customerName: cleanCustomer,
+    service: input.service,
+    tableOrLocation: cleanLocation,
+    items: cleanItems,
+    totalCents: safeTotal,
+    status: 'pending_pos',
+    source: 'menu_digital',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanPhone) payload.customerPhone = cleanPhone;
+  if (cleanNote) payload.note = cleanNote;
+
+  await setDoc(doc(db, 'digital_menu_orders', cleanId), payload);
+
+  const nowIso = new Date().toISOString();
+  return {
+    id: cleanId,
+    customerName: cleanCustomer,
+    customerPhone: cleanPhone || undefined,
+    service: input.service,
+    tableOrLocation: cleanLocation,
+    note: cleanNote || undefined,
+    items: cleanItems.map((it, idx) => ({
+      key: String(it.key),
+      name: String(it.name),
+      priceCents: Number(it.priceCents),
+      qty: Number(it.qty),
+      note: typeof it.note === 'string' ? it.note : '',
+      lineId: typeof it.lineId === 'string' ? it.lineId : `${it.key}-${idx}`,
+      station: it.station === 'barra' ? 'barra' : 'cocina',
+      itemStatus: 'pending',
+    })),
+    totalCents: safeTotal,
+    status: 'pending_pos',
+    source: 'menu_digital',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export function subscribeDigitalMenuOrders(
+  onOrders: (orders: DigitalMenuOrder[]) => void,
+  onWarning?: (err: Error) => void
+): () => void {
+  const colRef = collection(db, 'digital_menu_orders');
+  let disposed = false;
+  let fallbackUnsub: (() => void) | null = null;
+
+  const primaryQ = query(
+    colRef,
+    where('source', '==', 'menu_digital'),
+    where('status', '==', 'pending_pos'),
+    orderBy('createdAt', 'asc'),
+    limit(50)
+  );
+
+  const emitSorted = (docs: QueryDocumentSnapshot<DocumentData>[]) => {
+    const mapped = docs
+      .map(mapDigitalMenuOrderDoc)
+      .filter((o) => o.status === 'pending_pos')
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    onOrders(mapped);
+  };
+
+  const primaryUnsub = onSnapshot(
+    primaryQ,
+    (snap) => emitSorted(snap.docs),
+    (err) => {
+      if (isMissingIndexError(err) && !disposed && !fallbackUnsub) {
+        const fbQ = query(
+          colRef,
+          where('source', '==', 'menu_digital'),
+          limit(50)
+        );
+        fallbackUnsub = onSnapshot(
+          fbQ,
+          (snap) => emitSorted(snap.docs),
+          (fbErr) => {
+            onWarning?.(fbErr instanceof Error ? fbErr : new Error(String(fbErr)));
+          }
+        );
+        return;
+      }
+      onWarning?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
+
+  return () => {
+    disposed = true;
+    primaryUnsub();
+    if (fallbackUnsub) fallbackUnsub();
+  };
+}
+
+export async function fsUpdateDigitalMenuOrderStatus(
+  menuOrderId: string,
+  status: 'accepted' | 'rejected',
+  staffName: string,
+  acceptedOrderId?: string
+): Promise<void> {
+  const cleanId = sanitizeFirestoreId(menuOrderId, 'dmo');
+  const ref = doc(db, 'digital_menu_orders', cleanId);
+  const updatePayload: Record<string, unknown> = {
+    status,
+    acceptedBy: boundStr(staffName, 80, 'POS Staff'),
+    updatedAt: serverTimestamp(),
+  };
+  if (acceptedOrderId) {
+    updatePayload.acceptedOrderId = sanitizeFirestoreId(acceptedOrderId, 'ord');
+  }
+  await updateDoc(ref, updatePayload);
 }

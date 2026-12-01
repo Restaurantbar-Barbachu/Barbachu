@@ -248,3 +248,24 @@ export interface MenuSectionData {
     items: MenuItemData[];
   }[];
 }
+
+export type DigitalMenuServiceType = 'mesa' | 'para_llevar' | 'domicilio';
+export type DigitalMenuOrderStatus = 'pending_pos' | 'accepted' | 'rejected';
+
+export interface DigitalMenuOrder {
+  id: string;
+  customerName: string;
+  customerPhone?: string;
+  service: DigitalMenuServiceType;
+  tableOrLocation: string;
+  note?: string;
+  items: OrderItem[];
+  totalCents: number;
+  status: DigitalMenuOrderStatus;
+  source: 'menu_digital';
+  acceptedOrderId?: string;
+  acceptedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

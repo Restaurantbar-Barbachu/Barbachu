@@ -660,6 +660,81 @@
         "lastSeenAt",
         "updatedAt"
       ]
+    },
+    "DigitalMenuOrder": {
+      "title": "DigitalMenuOrder",
+      "description": "Customer order submitted from the public digital menu awaiting POS confirmation",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "service": {
+          "type": "string",
+          "enum": ["mesa", "para_llevar", "domicilio"]
+        },
+        "tableOrLocation": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "items": {
+          "type": "array",
+          "description": "Ordered items from the digital menu"
+        },
+        "totalCents": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_pos", "accepted", "rejected"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["menu_digital"]
+        },
+        "acceptedOrderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "acceptedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "customerName",
+        "service",
+        "tableOrLocation",
+        "items",
+        "totalCents",
+        "status",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -714,6 +789,10 @@
     "/pos_terminals/{terminalId}": {
       "schema": { "$ref": "#/entities/TerminalSession" },
       "description": "Connected employee POS terminals and live sync heartbeats"
+    },
+    "/digital_menu_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/DigitalMenuOrder" },
+      "description": "Incoming orders submitted from the public digital menu awaiting POS acceptance"
     }
   }
 }

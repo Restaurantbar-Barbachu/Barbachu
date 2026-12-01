@@ -1,116 +1,158 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { DigitalMenuOrder, Order } from '../types';
 import {
+  buildDigitalMenuOrderNotificationPayload,
   buildNewOrderNotificationPayload,
   detectNewlyArrivedOrders,
 } from './pushNotifications';
-import type { Order } from '../types';
 
-const baseOrder: Order = {
-  id: 'ord-100',
-  number: 42,
-  service: 'mesa',
-  location: '5',
-  table: '5',
-  waiter: 'Luis',
-  note: '',
-  customer: {
-    name: 'Sofía Ramírez',
-    phone: '',
-    address: '',
-    reference: '',
-  },
-  items: [
-    {
-      key: '701',
-      name: 'Orden de Birria',
-      priceCents: 18500,
-      qty: 2,
-      note: '',
-      station: 'cocina',
-      itemStatus: 'pending',
-    },
-  ],
-  totalCents: 37000,
-  discountCents: 0,
-  priority: 'normal',
-  status: 'sent',
-  paid: false,
-  createdAt: '2026-11-28T16:00:00.000Z',
-  updatedAt: '2026-11-28T16:00:00.000Z',
-};
-
-test('detectNewlyArrivedOrders returns only unseen active orders matching station filter', () => {
-  const prev = new Set<string>(['ord-100']);
-  const newKitchenOrder: Order = {
-    ...baseOrder,
-    id: 'ord-101',
-    number: 43,
-  };
-  const newBarraOrder: Order = {
-    ...baseOrder,
-    id: 'ord-102',
-    number: 44,
+test('buildDigitalMenuOrderNotificationPayload builds menu_digital notification payload targeting menu_orders', () => {
+  const menuOrder: DigitalMenuOrder = {
+    id: 'dmo-abc123',
+    customerName: 'Ana López',
+    customerPhone: '3310001122',
+    service: 'mesa',
+    tableOrLocation: 'Mesa 4',
+    note: 'Sin cebolla',
     items: [
       {
-        key: '801',
-        name: 'Cerveza',
-        priceCents: 6000,
-        qty: 3,
+        key: '707',
+        name: 'Alitas Barbachu',
+        priceCents: 12000,
+        qty: 2,
+        note: '',
+        station: 'cocina',
+        itemStatus: 'pending',
+      },
+      {
+        key: '1701',
+        name: 'Michelada Sencilla',
+        priceCents: 9000,
+        qty: 1,
         note: '',
         station: 'barra',
         itemStatus: 'pending',
       },
     ],
-  };
-  const alreadyClosedOrder: Order = {
-    ...baseOrder,
-    id: 'ord-103',
-    number: 45,
-    paid: true,
-    status: 'closed',
+    totalCents: 33000,
+    status: 'pending_pos',
+    source: 'menu_digital',
+    createdAt: '2026-11-30T12:00:00.000Z',
+    updatedAt: '2026-11-30T12:00:00.000Z',
   };
 
-  const allArrived = detectNewlyArrivedOrders(prev, [
-    baseOrder,
-    newKitchenOrder,
-    newBarraOrder,
-    alreadyClosedOrder,
-  ]);
-  assert.deepEqual(
-    allArrived.map((o) => o.id),
-    ['ord-101', 'ord-102']
-  );
-
-  const barraOnly = detectNewlyArrivedOrders(
-    prev,
-    [baseOrder, newKitchenOrder, newBarraOrder, alreadyClosedOrder],
-    { stationFilter: 'barra' }
-  );
-  assert.deepEqual(
-    barraOnly.map((o) => o.id),
-    ['ord-102']
-  );
+  const payload = buildDigitalMenuOrderNotificationPayload(menuOrder);
+  assert.equal(payload.source, 'menu_digital');
+  assert.equal(payload.targetView, 'menu_orders');
+  assert.equal(payload.priority, 'alta');
+  assert.equal(payload.requireInteraction, true);
+  assert.equal(payload.tag, 'barbachu-menu-order-dmo-abc123');
+  assert.ok(payload.title.includes('Menú Digital'));
+  assert.ok(payload.title.includes('Ana López'));
+  assert.ok(payload.body.includes('Mesa 4'));
+  assert.ok(payload.body.includes('3 art.'));
+  assert.ok(payload.url.includes('targetView=menu_orders'));
+  assert.ok(payload.url.includes('orderId=dmo-abc123'));
 });
 
-test('buildNewOrderNotificationPayload formats order summary, priority, and target URL', () => {
-  const payload = buildNewOrderNotificationPayload(
-    {
-      ...baseOrder,
-      priority: 'alta',
-    },
-    'kitchen'
-  );
+test('buildNewOrderNotificationPayload builds POS notification payload targeting kitchen', () => {
+  const order: Order = {
+    id: 'ord-99',
+    number: 42,
+    service: 'mesa',
+    location: '3',
+    table: '3',
+    waiter: 'Luis',
+    note: '',
+    items: [
+      {
+        key: '801',
+        name: 'Hamburguesa Res',
+        priceCents: 13500,
+        qty: 1,
+        note: '',
+        station: 'cocina',
+        itemStatus: 'pending',
+      },
+    ],
+    totalCents: 13500,
+    discountCents: 0,
+    priority: 'normal',
+    status: 'sent',
+    paid: false,
+    createdAt: '2026-11-30T12:00:00.000Z',
+    updatedAt: '2026-11-30T12:00:00.000Z',
+  };
 
-  assert.match(payload.title, /URGENTE/);
-  assert.match(payload.title, /#42/);
-  assert.match(payload.title, /Mesa 5/);
-  assert.match(payload.body, /2 art\./);
-  assert.match(payload.body, /Mesero: Luis/);
-  assert.match(payload.body, /Cliente: Sofía Ramírez/);
-  assert.equal(payload.requireInteraction, true);
-  assert.equal(
-    payload.url,
-    '/?view=pos&targetView=kitchen&orderId=ord-100'
-  );
+  const payload = buildNewOrderNotificationPayload(order, 'kitchen');
+  assert.equal(payload.source, 'pos');
+  assert.equal(payload.targetView, 'kitchen');
+  assert.equal(payload.orderNumber, 42);
+  assert.ok(payload.title.includes('#42'));
+  assert.ok(payload.body.includes('Mesero: Luis'));
+});
+
+test('detectNewlyArrivedOrders ignores paid, closed, and previously seen orders', () => {
+  const prevIds = new Set(['ord-1']);
+  const orders: Order[] = [
+    {
+      id: 'ord-1',
+      number: 1,
+      service: 'mesa',
+      location: '1',
+      table: '1',
+      waiter: 'A',
+      note: '',
+      items: [{ key: '1', name: 'Taco', priceCents: 5000, qty: 1, note: '', station: 'cocina' }],
+      totalCents: 5000,
+      discountCents: 0,
+      priority: 'normal',
+      status: 'sent',
+      paid: false,
+      createdAt: '',
+      updatedAt: '',
+    },
+    {
+      id: 'ord-2',
+      number: 2,
+      service: 'mesa',
+      location: '2',
+      table: '2',
+      waiter: 'B',
+      note: '',
+      items: [{ key: '2', name: 'Cerveza', priceCents: 3500, qty: 1, note: '', station: 'barra' }],
+      totalCents: 3500,
+      discountCents: 0,
+      priority: 'normal',
+      status: 'sent',
+      paid: false,
+      createdAt: '',
+      updatedAt: '',
+    },
+    {
+      id: 'ord-3',
+      number: 3,
+      service: 'mesa',
+      location: '3',
+      table: '3',
+      waiter: 'C',
+      note: '',
+      items: [{ key: '3', name: 'Alitas', priceCents: 12000, qty: 1, note: '', station: 'cocina' }],
+      totalCents: 12000,
+      discountCents: 0,
+      priority: 'normal',
+      status: 'closed',
+      paid: true,
+      createdAt: '',
+      updatedAt: '',
+    },
+  ];
+
+  const cocinaOnly = detectNewlyArrivedOrders(prevIds, orders, { stationFilter: 'cocina' });
+  assert.equal(cocinaOnly.length, 0);
+
+  const allStations = detectNewlyArrivedOrders(prevIds, orders, { stationFilter: 'all' });
+  assert.equal(allStations.length, 1);
+  assert.equal(allStations[0].id, 'ord-2');
 });

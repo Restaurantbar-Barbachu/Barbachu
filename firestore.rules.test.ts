@@ -205,5 +205,9 @@ assert.ok(rulesText.includes("'pinHash'"), 'Staff user rules must validate salte
 assert.ok(rulesText.includes('incoming().totalSalesCents >= existing().totalSalesCents'), 'Shift rules must enforce monotonic sales totals for non-admin writes');
 const listGuardBlock = rulesText.slice(rulesText.indexOf('function canListWorkspaceDoc()'), rulesText.indexOf('function isValidOrderItemModifier('));
 assert.ok(!listGuardBlock.includes('existing().authorizedEmails is list'), 'canListWorkspaceDoc must remain statically query-provable without unprovable resource.data type assertions');
-
-
+assert.ok(rulesText.includes('function canGetWorkspaceDoc()'), 'Rules must define canGetWorkspaceDoc() so non-admin tx.get on missing docs does not crash');
+assert.ok(rulesText.includes('resource == null || canReadWorkspaceDoc()'), 'canGetWorkspaceDoc must handle resource == null safely');
+assert.ok(rulesText.includes('listVal.size() <= 50'), 'Email whitelist must support up to 50 authorized staff emails');
+assert.ok(rulesText.includes('match /digital_menu_orders/{orderId}'), 'Rules must harden /digital_menu_orders/{orderId}');
+assert.ok(rulesText.includes("data.source == 'menu_digital'"), 'Digital menu order rules must enforce source == menu_digital');
+assert.ok(rulesText.includes("incoming().status == 'pending_pos'"), 'Digital menu orders created publicly must start in pending_pos');

@@ -8,9 +8,15 @@ import {
   fsSplitOrder,
   fsUpdateOrder,
 } from './firestoreSync';
+import {
+  enqueueOrderOp,
+  isTransientNetworkError,
+  type QueuedOrderOp,
+  type QueuedOrderPayload,
+} from './offlineOrderQueue';
 import type { AuditLogEntry, Order } from '../types';
 
-export type SecurePosStatus = 'idle' | 'pending' | 'confirmed' | 'error';
+export type SecurePosStatus = 'idle' | 'pending' | 'confirmed' | 'queued' | 'error';
 
 export type SecurePosOperation =
   | 'save_order'
@@ -41,10 +47,12 @@ export interface SecurePosState {
 }
 
 export interface SecurePosResult<T = void> {
-  status: 'confirmed' | 'error';
+  status: 'confirmed' | 'queued' | 'error';
   data?: T;
   error?: string;
   confirmedAt?: string;
+  queuedOpId?: string;
+  queuedCount?: number;
   toast?: OrderToastEvent;
 }
 
@@ -88,6 +96,19 @@ export function transitionSecurePosConfirmed(
     operation,
     error: null,
     confirmedAt,
+    lastOrderNumber: typeof orderNumber === 'number' ? orderNumber : null,
+  };
+}
+
+export function transitionSecurePosQueued(
+  operation: SecurePosOperation,
+  orderNumber?: number
+): SecurePosState {
+  return {
+    status: 'queued',
+    operation,
+    error: null,
+    confirmedAt: null,
     lastOrderNumber: typeof orderNumber === 'number' ? orderNumber : null,
   };
 }
@@ -214,20 +235,65 @@ export function createOrderConfirmationToast(params: {
   }
 }
 
+interface QueueableMeta<T> {
+  orderId: string;
+  orderNumber: number;
+  summary: string;
+  payload: QueuedOrderPayload;
+  fallbackData: T;
+}
+
 async function runSecureTransaction<T>(
   operation: SecurePosOperation,
   options: SecurePosMutationOptions,
   executor: () => Promise<T>,
   buildToast: (data: T, confirmedAt: string) => OrderToastEvent,
-  resolveOrderNumber?: (data: T) => number | undefined
+  resolveOrderNumber?: (data: T) => number | undefined,
+  queueMeta?: QueueableMeta<T>
 ): Promise<SecurePosResult<T>> {
-  const { firebaseUser, onStatusChange, onConfirmedToast } = options;
+  const { firebaseUser, authorizedEmails, onStatusChange, onConfirmedToast } = options;
 
   onStatusChange?.(transitionSecurePosPending(operation));
+
+  const enqueueAsOffline = async (): Promise<SecurePosResult<T> | null> => {
+    if (!queueMeta) return null;
+    const { op, count } = await enqueueOrderOp({
+      orderId: queueMeta.orderId,
+      orderNumber: queueMeta.orderNumber,
+      summary: queueMeta.summary,
+      payload: queueMeta.payload,
+      authorizedEmails,
+    });
+    const toast: OrderToastEvent = {
+      id: `queued-${op.queueId}`,
+      variant: 'pending',
+      title: `Comanda #${queueMeta.orderNumber} guardada en cola local`,
+      detail: `Sin conexión estable · Se enviará automáticamente (${count} en cola).`,
+      operation,
+      orderNumber: queueMeta.orderNumber,
+    };
+    onStatusChange?.(transitionSecurePosQueued(operation, queueMeta.orderNumber));
+    onConfirmedToast?.(toast);
+    return {
+      status: 'queued',
+      data: queueMeta.fallbackData,
+      queuedOpId: op.queueId,
+      queuedCount: count,
+      toast,
+    };
+  };
 
   try {
     if (!firebaseUser) {
       throw new Error('Se requiere sesión autenticada en Firestore para confirmar la operación.');
+    }
+
+    const browserOffline =
+      options.isOnline === false ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false);
+    if (browserOffline && queueMeta) {
+      const queuedResult = await enqueueAsOffline();
+      if (queuedResult) return queuedResult;
     }
 
     const data = await executor();
@@ -245,12 +311,86 @@ async function runSecureTransaction<T>(
       toast,
     };
   } catch (err) {
+    if (firebaseUser && queueMeta && isTransientNetworkError(err)) {
+      try {
+        const queuedResult = await enqueueAsOffline();
+        if (queuedResult) return queuedResult;
+      } catch {
+        // Fallback to standard error reporting if IndexedDB & memory queue fail
+      }
+    }
+
     const message = formatSecurePosError(err);
     onStatusChange?.(transitionSecurePosError(operation, message));
     return {
       status: 'error',
       error: message,
     };
+  }
+}
+
+export async function flushQueuedOrderOp(op: QueuedOrderOp, firebaseUser: User): Promise<void> {
+  const emails = op.authorizedEmails || [];
+  switch (op.payload.type) {
+    case 'save_order':
+      await fsSaveOrder(
+        op.payload.order,
+        op.payload.isNew,
+        firebaseUser,
+        emails,
+        op.payload.auditEntry
+      );
+      return;
+    case 'update_order':
+      await fsUpdateOrder(
+        op.payload.order,
+        firebaseUser,
+        emails,
+        op.payload.auditEntry
+      );
+      return;
+    case 'split_order':
+      await fsSplitOrder(
+        op.payload.originalOrder,
+        op.payload.newOrder,
+        firebaseUser,
+        emails,
+        op.payload.auditEntry
+      );
+      return;
+    case 'merge_orders':
+      await fsMergeOrders(
+        op.payload.targetOrder,
+        op.payload.sourceOrderId,
+        firebaseUser,
+        emails,
+        op.payload.auditEntry
+      );
+      return;
+    case 'cancel_order':
+      await fsCancelOrder(
+        {
+          id: op.payload.orderId,
+          number: op.payload.orderNumber,
+          service: 'mesa',
+          location: '1',
+          table: '1',
+          waiter: op.payload.auditEntry.user || 'Staff',
+          note: '',
+          items: [],
+          totalCents: 0,
+          discountCents: 0,
+          priority: 'normal',
+          status: 'sent',
+          paid: false,
+          createdAt: op.payload.auditEntry.at,
+          updatedAt: op.payload.auditEntry.at,
+        },
+        op.payload.isAdmin,
+        firebaseUser,
+        emails,
+        op.payload.auditEntry
+      );
   }
 }
 
@@ -262,6 +402,7 @@ export const securePosApi = {
     options: SecurePosMutationOptions,
     toastOverride?: { title?: string; detail?: string }
   ): Promise<SecurePosResult<number>> {
+    const loc = locationLabel(order.service, order.location);
     return runSecureTransaction(
       'save_order',
       options,
@@ -283,7 +424,19 @@ export const securePosApi = {
           customDetail: toastOverride?.detail,
           confirmedAt,
         }),
-      (assignedNumber) => assignedNumber
+      (assignedNumber) => assignedNumber,
+      {
+        orderId: order.id,
+        orderNumber: order.number,
+        summary: `${isNewOrder ? 'Nueva comanda' : 'Actualizar comanda'} #${order.number} (${loc})`,
+        payload: {
+          type: 'save_order',
+          order,
+          isNew: isNewOrder,
+          auditEntry,
+        },
+        fallbackData: order.number,
+      }
     );
   },
 
@@ -293,6 +446,7 @@ export const securePosApi = {
     options: SecurePosMutationOptions,
     toastOverride?: { title?: string; detail?: string }
   ): Promise<SecurePosResult<void>> {
+    const loc = locationLabel(order.service, order.location);
     return runSecureTransaction(
       'update_order',
       options,
@@ -311,7 +465,18 @@ export const securePosApi = {
           customDetail: toastOverride?.detail,
           confirmedAt,
         }),
-      () => order.number
+      () => order.number,
+      {
+        orderId: order.id,
+        orderNumber: order.number,
+        summary: `${toastOverride?.title || `Actualizar comanda #${order.number}`} (${loc})`,
+        payload: {
+          type: 'update_order',
+          order,
+          auditEntry,
+        },
+        fallbackData: undefined,
+      }
     );
   },
 
@@ -342,7 +507,19 @@ export const securePosApi = {
           customDetail: toastOverride?.detail,
           confirmedAt,
         }),
-      (assignedNumber) => assignedNumber
+      (assignedNumber) => assignedNumber,
+      {
+        orderId: splitOrder.id,
+        orderNumber: splitOrder.number,
+        summary: `Dividir cuenta #${originalOrder.number} → #${splitOrder.number}`,
+        payload: {
+          type: 'split_order',
+          originalOrder,
+          newOrder: splitOrder,
+          auditEntry,
+        },
+        fallbackData: splitOrder.number,
+      }
     );
   },
 
@@ -372,7 +549,19 @@ export const securePosApi = {
           customDetail: toastOverride?.detail,
           confirmedAt,
         }),
-      () => targetOrder.number
+      () => targetOrder.number,
+      {
+        orderId: targetOrder.id,
+        orderNumber: targetOrder.number,
+        summary: `Unir cuentas en #${targetOrder.number}`,
+        payload: {
+          type: 'merge_orders',
+          sourceOrderId,
+          targetOrder,
+          auditEntry,
+        },
+        fallbackData: undefined,
+      }
     );
   },
 
@@ -402,7 +591,20 @@ export const securePosApi = {
           customDetail: toastOverride?.detail,
           confirmedAt,
         }),
-      () => order.number
+      () => order.number,
+      {
+        orderId: order.id,
+        orderNumber: order.number,
+        summary: `Cancelar cuenta #${order.number}`,
+        payload: {
+          type: 'cancel_order',
+          orderId: order.id,
+          orderNumber: order.number,
+          isAdmin,
+          auditEntry,
+        },
+        fallbackData: undefined,
+      }
     );
   },
 

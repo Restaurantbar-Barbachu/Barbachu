@@ -1,21 +1,44 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
+import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { RESTAURANT_MENU_SECTIONS } from '../data/restaurantMenu';
-import { MenuItemData, SoftProduct } from '../types';
+import {
+  DigitalMenuOrder,
+  DigitalMenuServiceType,
+  MenuItemData,
+  OrderItem,
+  SoftProduct,
+} from '../types';
 import { BarbachuLogo } from './BarbachuLogo';
-import { subscribePublicMenuProducts } from '../lib/firestoreSync';
+import {
+  fsSubmitDigitalMenuOrder,
+  subscribePublicMenuProducts,
+} from '../lib/firestoreSync';
+import { notifyServiceWorkerMenuOrder } from '../lib/pushNotifications';
+import { formatMoney } from '../storage';
 import { PWAInstallButton } from './PwaControls';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   buildSyncedMenuSections,
   buildWhatsAppOrderUrl,
   extractLiveNuevosItems,
+  inferMenuItemStation,
   MENU_BASE_CHIPS,
+  MENU_ITEM_TO_PRODUCT_KEY,
+  parseMenuPriceToCents,
 } from '../utils/menuSync';
 
 interface MenuViewProps {
   onSwitchToPos?: () => void;
+}
+
+interface MenuCartEntry {
+  item: MenuItemData;
+  qty: number;
+  priceCents: number;
+  station: 'cocina' | 'barra';
+  productKey: string;
 }
 
 const NUEVOS_CACHE_KEY = 'barbachu_menu_nuevos_cache_v1';
@@ -34,15 +57,31 @@ function loadCachedNuevos(): MenuItemData[] {
 
 export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   const [selectedItem, setSelectedItem] = useState<MenuItemData | null>(null);
+  const [sheetQty, setSheetQty] = useState<number>(1);
   const [activeChip, setActiveChip] = useState<string>('espec');
   const [isBarStuck, setIsBarStuck] = useState<boolean>(false);
   const [liveProducts, setLiveProducts] = useState<SoftProduct[]>([]);
   const [cachedNuevos, setCachedNuevos] = useState<MenuItemData[]>(() => loadCachedNuevos());
+  const [cartEntries, setCartEntries] = useState<MenuCartEntry[]>([]);
+  const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
+  const [customerName, setCustomerName] = useState<string>('');
+  const [customerPhone, setCustomerPhone] = useState<string>('');
+  const [orderService, setOrderService] = useState<DigitalMenuServiceType>('mesa');
+  const [tableOrLocation, setTableOrLocation] = useState<string>('Mesa 1');
+  const [orderNote, setOrderNote] = useState<string>('');
+  const [submittingOrder, setSubmittingOrder] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedOrder, setSubmittedOrder] = useState<DigitalMenuOrder | null>(null);
   const headerRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useDialogA11y(Boolean(selectedItem), () => setSelectedItem(null));
+  useDialogA11y(isCartOpen, () => setIsCartOpen(false));
+
+  useEffect(() => {
+    if (selectedItem) setSheetQty(1);
+  }, [selectedItem]);
 
   useEffect(() => {
     const unsub = subscribePublicMenuProducts((products) => {
@@ -128,8 +167,108 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
   const getWhatsAppUrl = (item?: MenuItemData) => buildWhatsAppOrderUrl(item);
 
+  const cartItemsCount = useMemo(
+    () => cartEntries.reduce((sum, entry) => sum + entry.qty, 0),
+    [cartEntries]
+  );
+
+  const cartTotalCents = useMemo(
+    () => cartEntries.reduce((sum, entry) => sum + entry.priceCents * entry.qty, 0),
+    [cartEntries]
+  );
+
+  const handleAddToCart = (item: MenuItemData, qty: number) => {
+    const unitCents = parseMenuPriceToCents(item.price, item.priceCents);
+    if (unitCents <= 0) return;
+    const rawLiveKey = item.id.startsWith('live-') ? item.id.slice(5) : '';
+    const productKey = MENU_ITEM_TO_PRODUCT_KEY[item.id] || rawLiveKey || item.id;
+    const station = inferMenuItemStation(item);
+
+    setSubmittedOrder(null);
+    setSubmitError(null);
+    setCartEntries((prev) => {
+      const idx = prev.findIndex((e) => e.item.id === item.id);
+      if (idx >= 0) {
+        return prev.map((e, i) => (i === idx ? { ...e, qty: Math.min(20, e.qty + qty) } : e));
+      }
+      return [...prev, { item, qty: Math.max(1, qty), priceCents: unitCents, station, productKey }];
+    });
+    setSelectedItem(null);
+    setIsCartOpen(true);
+  };
+
+  const handleUpdateCartEntryQty = (itemId: string, delta: number) => {
+    setCartEntries((prev) =>
+      prev
+        .map((e) => (e.item.id === itemId ? { ...e, qty: e.qty + delta } : e))
+        .filter((e) => e.qty > 0)
+    );
+  };
+
+  const handleSubmitDigitalOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingOrder || cartEntries.length === 0) return;
+    const cleanName = customerName.trim();
+    if (!cleanName) {
+      setSubmitError('Por favor escribe tu nombre para identificar el pedido.');
+      return;
+    }
+    if (orderService === 'domicilio') {
+      if (!customerPhone.trim()) {
+        setSubmitError('Ingresa un teléfono de contacto para envío a domicilio.');
+        return;
+      }
+      if (!tableOrLocation.trim()) {
+        setSubmitError('Ingresa la dirección o referencia de entrega.');
+        return;
+      }
+    }
+
+    const orderItems: OrderItem[] = cartEntries.map((entry, idx) => ({
+      key: entry.productKey,
+      name: entry.item.name,
+      priceCents: entry.priceCents,
+      qty: entry.qty,
+      note: '',
+      lineId: `${entry.productKey}-${idx}`,
+      station: entry.station,
+      itemStatus: 'pending',
+    }));
+
+    const resolvedLocation =
+      orderService === 'para_llevar'
+        ? 'Mostrador'
+        : tableOrLocation.trim() || (orderService === 'mesa' ? 'Mesa 1' : 'Domicilio');
+
+    setSubmittingOrder(true);
+    setSubmitError(null);
+    try {
+      const created = await fsSubmitDigitalMenuOrder({
+        customerName: cleanName,
+        customerPhone: customerPhone.trim() || undefined,
+        service: orderService,
+        tableOrLocation: resolvedLocation,
+        note: orderNote.trim() || undefined,
+        items: orderItems,
+        totalCents: cartTotalCents,
+      });
+      await notifyServiceWorkerMenuOrder(created).catch(() => undefined);
+      setSubmittedOrder(created);
+      setCartEntries([]);
+      setOrderNote('');
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'No se pudo enviar tu pedido. Intenta de nuevo o usa WhatsApp.'
+      );
+    } finally {
+      setSubmittingOrder(false);
+    }
+  };
+
   return (
-    <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] selection:bg-[#c8a84b] selection:text-[#0a0a0b] pb-24">
+    <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] selection:bg-[#c8a84b] selection:text-[#0a0a0b] pb-32">
       {/* Top Banner & Quick Switcher */}
       <header
         ref={headerRef}
@@ -384,19 +523,37 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         </footer>
       </main>
 
-      {/* Floating WhatsApp CTA */}
-      <a
-        href={getWhatsAppUrl()}
-        target="_blank"
-        rel="noopener noreferrer nofollow"
-        aria-label="Pedir por WhatsApp"
-        className="fab fixed right-4 bottom-[calc(18px+env(safe-area-inset-bottom,0px))] z-40 flex items-center gap-2 min-h-[48px] px-4 py-3 rounded-full bg-[#25d366] text-[#0a0a0b] font-bold text-xs shadow-[0_12px_28px_rgba(0,0,0,0.55)] hover:scale-[1.03] active:scale-95 transition-transform duration-150"
-      >
-        <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
-          <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.39 1.26 4.82L2 22l5.4-1.42a9.9 9.9 0 0 0 4.64 1.18h.01c5.46 0 9.91-4.45 9.91-9.91C21.96 6.45 17.5 2 12.04 2Zm5.8 14.07c-.24.68-1.4 1.3-1.93 1.37-.5.07-1.1.1-1.77-.11a16 16 0 0 1-1.6-.59c-2.8-1.21-4.63-4.04-4.77-4.23-.14-.18-1.14-1.52-1.14-2.9s.72-2.06.97-2.34c.25-.28.55-.35.73-.35h.53c.17 0 .4-.03.62.48.24.56.8 1.95.87 2.09.07.14.12.3.02.49-.1.18-.15.3-.3.46-.14.16-.3.36-.43.48-.14.14-.3.29-.13.57.17.28.76 1.25 1.63 2.03 1.12 1 2.06 1.3 2.34 1.45.28.14.44.12.6-.07.17-.19.72-.84.91-1.13.19-.28.38-.23.63-.14.26.1 1.64.77 1.92.91.28.14.47.21.54.33.07.12.07.68-.17 1.36Z" />
-        </svg>
-        <span>Pedir por WhatsApp</span>
-      </a>
+      {/* Floating Digital Order Cart & WhatsApp CTAs */}
+      <div className="fixed right-4 bottom-[calc(18px+env(safe-area-inset-bottom,0px))] z-40 flex flex-col items-end gap-2.5">
+        {cartItemsCount > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setSubmittedOrder(null);
+              setIsCartOpen(true);
+            }}
+            aria-label="Abrir tu pedido para enviar al POS"
+            className="flex items-center gap-2 min-h-[48px] px-4 py-3 rounded-full bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs shadow-[0_12px_28px_rgba(0,0,0,0.55)] hover:scale-[1.03] active:scale-95 transition-transform duration-150 tabular-nums"
+          >
+            <ShoppingBag className="w-4 h-4 shrink-0" />
+            <span>
+              Tu Pedido ({cartItemsCount}) · {formatMoney(cartTotalCents)}
+            </span>
+          </button>
+        )}
+        <a
+          href={getWhatsAppUrl()}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          aria-label="Pedir por WhatsApp"
+          className="fab flex items-center gap-2 min-h-[48px] px-4 py-3 rounded-full bg-[#25d366] text-[#0a0a0b] font-bold text-xs shadow-[0_12px_28px_rgba(0,0,0,0.55)] hover:scale-[1.03] active:scale-95 transition-transform duration-150"
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
+            <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.39 1.26 4.82L2 22l5.4-1.42a9.9 9.9 0 0 0 4.64 1.18h.01c5.46 0 9.91-4.45 9.91-9.91C21.96 6.45 17.5 2 12.04 2Zm5.8 14.07c-.24.68-1.4 1.3-1.93 1.37-.5.07-1.1.1-1.77-.11a16 16 0 0 1-1.6-.59c-2.8-1.21-4.63-4.04-4.77-4.23-.14-.18-1.14-1.52-1.14-2.9s.72-2.06.97-2.34c.25-.28.55-.35.73-.35h.53c.17 0 .4-.03.62.48.24.56.8 1.95.87 2.09.07.14.12.3.02.49-.1.18-.15.3-.3.46-.14.16-.3.36-.43.48-.14.14-.3.29-.13.57.17.28.76 1.25 1.63 2.03 1.12 1 2.06 1.3 2.34 1.45.28.14.44.12.6-.07.17-.19.72-.84.91-1.13.19-.28.38-.23.63-.14.26.1 1.64.77 1.92.91.28.14.47.21.54.33.07.12.07.68-.17 1.36Z" />
+          </svg>
+          <span>Pedir por WhatsApp</span>
+        </a>
+      </div>
 
       {/* Apple Frosted-Glass Bottom Sheet / Modal */}
       {typeof document !== 'undefined' &&
@@ -464,11 +621,57 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                     </p>
                   )}
 
+                  {parseMenuPriceToCents(selectedItem.price, selectedItem.priceCents) > 0 && (
+                    <div className="mt-5 space-y-3">
+                      <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.05] border border-white/10">
+                        <span className="text-xs font-semibold text-[rgba(240,230,211,0.82)]">
+                          Cantidad
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSheetQty((q) => Math.max(1, q - 1))}
+                            aria-label="Disminuir cantidad"
+                            className="w-10 h-10 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white flex items-center justify-center"
+                          >
+                            <Minus className="w-4 h-4" />
+                          </button>
+                          <span className="w-8 text-center font-mono font-bold text-white tabular-nums">
+                            {sheetQty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSheetQty((q) => Math.min(20, q + 1))}
+                            aria-label="Aumentar cantidad"
+                            className="w-10 h-10 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white flex items-center justify-center"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddToCart(selectedItem, sheetQty)}
+                        className="w-full min-h-[52px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-sm flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg tabular-nums"
+                      >
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>
+                          Agregar a Mi Pedido (
+                          {formatMoney(
+                            parseMenuPriceToCents(selectedItem.price, selectedItem.priceCents) *
+                              sheetQty
+                          )}
+                          )
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
                   <a
                     href={getWhatsAppUrl(selectedItem)}
                     target="_blank"
                     rel="noopener noreferrer nofollow"
-                    className="mt-6 w-full min-h-[52px] rounded-2xl bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] font-bold text-sm flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg"
+                    className="mt-3 w-full min-h-[48px] rounded-2xl bg-[#25d366] hover:bg-[#20b858] active:scale-[0.98] text-[#0a0a0b] font-bold text-sm flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg"
                   >
                     Pedir por WhatsApp
                   </a>
@@ -480,6 +683,327 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                   >
                     Cerrar
                   </button>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      {/* Customer Direct Order Checkout Sheet (Sends directly to POS) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {isCartOpen && (
+              <motion.div
+                key="menu-cart-sheet-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="fixed inset-0 z-[105] ios-scrim flex items-end sm:items-center justify-center p-0 sm:p-4"
+                onClick={() => setIsCartOpen(false)}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="menu-cart-sheet-title"
+              >
+                <motion.div
+                  initial={{ opacity: 0, y: 48 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 36 }}
+                  transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+                  className="w-full sm:max-w-lg ios-glass-modal rounded-b-none sm:rounded-[28px] p-6 pb-[calc(24px+env(safe-area-inset-bottom,0px))] sm:pb-6 text-left max-h-[92dvh] overflow-y-auto space-y-4"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+                    <div>
+                      <h2
+                        id="menu-cart-sheet-title"
+                        className="font-serif font-bold text-xl text-[#f0e6d3]"
+                      >
+                        {submittedOrder ? 'Pedido Enviado al POS' : 'Tu Pedido Digital'}
+                      </h2>
+                      <p className="text-xs text-[rgba(240,230,211,0.72)]">
+                        {submittedOrder
+                          ? 'El personal recibió una alerta instantánea de tu orden.'
+                          : 'Se envía directo al sistema POS y cocina de Barbachu.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsCartOpen(false)}
+                      aria-label="Cerrar carrito"
+                      className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {submittedOrder ? (
+                    <div className="space-y-4 text-center py-2">
+                      <div className="w-14 h-14 mx-auto rounded-2xl bg-[#122822] border border-[#25d366]/45 text-[#25d366] flex items-center justify-center">
+                        <CheckCircle2 className="w-7 h-7" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-xs uppercase tracking-widest text-[#c8a84b] font-bold">
+                          Folio #{submittedOrder.id.slice(-6).toUpperCase()}
+                        </p>
+                        <h3 className="font-serif font-bold text-2xl text-white">
+                          ¡Gracias, {submittedOrder.customerName}!
+                        </h3>
+                        <p className="text-xs text-[rgba(240,230,211,0.78)]">
+                          {submittedOrder.service === 'mesa'
+                            ? `Ubicación: ${submittedOrder.tableOrLocation}`
+                            : submittedOrder.service === 'para_llevar'
+                            ? 'Modalidad: Para llevar (Mostrador)'
+                            : `Entrega a domicilio: ${submittedOrder.tableOrLocation}`}
+                        </p>
+                      </div>
+                      <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 text-left space-y-1.5 text-xs">
+                        {submittedOrder.items.map((it) => (
+                          <div key={it.lineId || it.key} className="flex justify-between gap-2">
+                            <span className="text-[#f0e6d3]">
+                              {it.qty} × {it.name}
+                            </span>
+                            <span className="font-mono text-[#e8d090] tabular-nums">
+                              {formatMoney(it.priceCents * it.qty)}
+                            </span>
+                          </div>
+                        ))}
+                        <div className="pt-2 border-t border-white/10 flex justify-between font-bold text-sm text-white tabular-nums">
+                          <span>Total estimado</span>
+                          <span className="text-[#25d366]">
+                            {formatMoney(submittedOrder.totalCents)}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSubmittedOrder(null);
+                          setIsCartOpen(false);
+                        }}
+                        className="w-full min-h-[48px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-sm transition-colors"
+                      >
+                        Seguir viendo el menú
+                      </button>
+                    </div>
+                  ) : cartEntries.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-[rgba(240,230,211,0.72)]">
+                      Aún no agregas platillos o bebidas a tu pedido.
+                    </div>
+                  ) : (
+                    <form onSubmit={(e) => void handleSubmitDigitalOrder(e)} className="space-y-4">
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {cartEntries.map((entry) => (
+                          <div
+                            key={entry.item.id}
+                            className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-white truncate">
+                                {entry.item.name}
+                              </div>
+                              <div className="text-[#e8d090] font-mono tabular-nums">
+                                {formatMoney(entry.priceCents * entry.qty)}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateCartEntryQty(entry.item.id, -1)}
+                                aria-label={`Quitar uno de ${entry.item.name}`}
+                                className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white"
+                              >
+                                {entry.qty === 1 ? (
+                                  <Trash2 className="w-3.5 h-3.5 text-[#e05252]" />
+                                ) : (
+                                  <Minus className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <span className="w-6 text-center font-mono font-bold text-white tabular-nums">
+                                {entry.qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateCartEntryQty(entry.item.id, 1)}
+                                aria-label={`Agregar uno más de ${entry.item.name}`}
+                                className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="space-y-2.5 text-xs">
+                        <div>
+                          <label className="block text-[rgba(240,230,211,0.72)] font-semibold mb-1">
+                            Tipo de servicio
+                          </label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(
+                              [
+                                { id: 'mesa', label: 'En Mesa' },
+                                { id: 'para_llevar', label: 'Para Llevar' },
+                                { id: 'domicilio', label: 'Domicilio' },
+                              ] as Array<{ id: DigitalMenuServiceType; label: string }>
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setOrderService(opt.id);
+                                  if (opt.id === 'mesa' && !tableOrLocation.startsWith('Mesa')) {
+                                    setTableOrLocation('Mesa 1');
+                                  } else if (opt.id === 'para_llevar') {
+                                    setTableOrLocation('Mostrador');
+                                  } else if (
+                                    opt.id === 'domicilio' &&
+                                    (tableOrLocation.startsWith('Mesa') || tableOrLocation === 'Mostrador')
+                                  ) {
+                                    setTableOrLocation('');
+                                  }
+                                }}
+                                className={`min-h-[40px] rounded-xl border font-bold transition-colors ${
+                                  orderService === opt.id
+                                    ? 'bg-[#c8a84b] border-[#c8a84b] text-[#0a0a0b]'
+                                    : 'bg-white/[0.05] border-white/10 text-white hover:bg-white/[0.1]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label
+                              htmlFor="menu-customer-name"
+                              className="block text-[rgba(240,230,211,0.72)] font-semibold mb-1"
+                            >
+                              Tu Nombre *
+                            </label>
+                            <input
+                              id="menu-customer-name"
+                              required
+                              maxLength={80}
+                              placeholder="Ej. Carlos"
+                              value={customerName}
+                              onChange={(e) => setCustomerName(e.target.value)}
+                              className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white focus:outline-none focus:border-[#c8a84b]"
+                            />
+                          </div>
+
+                          {orderService === 'mesa' ? (
+                            <div>
+                              <label
+                                htmlFor="menu-table-select"
+                                className="block text-[rgba(240,230,211,0.72)] font-semibold mb-1"
+                              >
+                                Mesa / Barra
+                              </label>
+                              <select
+                                id="menu-table-select"
+                                value={tableOrLocation}
+                                onChange={(e) => setTableOrLocation(e.target.value)}
+                                className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
+                              >
+                                {[
+                                  ...Array.from({ length: 8 }, (_, i) => `Mesa ${i + 1}`),
+                                  'Barra Exterior',
+                                  'Barra Interior',
+                                ].map((loc) => (
+                                  <option key={loc} value={loc}>
+                                    {loc}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <div>
+                              <label
+                                htmlFor="menu-customer-phone"
+                                className="block text-[rgba(240,230,211,0.72)] font-semibold mb-1"
+                              >
+                                Teléfono {orderService === 'domicilio' ? '*' : '(opcional)'}
+                              </label>
+                              <input
+                                id="menu-customer-phone"
+                                type="tel"
+                                maxLength={30}
+                                placeholder="33 1234 5678"
+                                value={customerPhone}
+                                onChange={(e) => setCustomerPhone(e.target.value)}
+                                className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white focus:outline-none focus:border-[#c8a84b]"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {orderService === 'domicilio' && (
+                          <div>
+                            <label
+                              htmlFor="menu-delivery-address"
+                              className="block text-[rgba(240,230,211,0.72)] font-semibold mb-1"
+                            >
+                              Dirección y referencias *
+                            </label>
+                            <input
+                              id="menu-delivery-address"
+                              required
+                              maxLength={40}
+                              placeholder="Calle, número y colonia"
+                              value={tableOrLocation}
+                              onChange={(e) => setTableOrLocation(e.target.value)}
+                              className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white focus:outline-none focus:border-[#c8a84b]"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label
+                            htmlFor="menu-order-note"
+                            className="block text-[rgba(240,230,211,0.72)] font-semibold mb-1"
+                          >
+                            Indicaciones para cocina / barra (opcional)
+                          </label>
+                          <input
+                            id="menu-order-note"
+                            maxLength={250}
+                            placeholder="Ej. Sin cebolla, salsa aparte, cerveza bien fría..."
+                            value={orderNote}
+                            onChange={(e) => setOrderNote(e.target.value)}
+                            className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white focus:outline-none focus:border-[#c8a84b]"
+                          />
+                        </div>
+                      </div>
+
+                      {submitError && (
+                        <div className="p-3 rounded-xl bg-[#e05252]/15 border border-[#e05252]/40 text-xs text-[#e05252]">
+                          {submitError}
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-white/10 space-y-2.5">
+                        <div className="flex items-center justify-between text-sm font-bold text-white tabular-nums">
+                          <span>Total del Pedido</span>
+                          <span className="text-[#e8d090] text-lg">
+                            {formatMoney(cartTotalCents)}
+                          </span>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={submittingOrder}
+                          className="w-full min-h-[50px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-sm transition-colors disabled:opacity-60"
+                        >
+                          {submittingOrder ? 'Enviando pedido al POS...' : 'Enviar Pedido al POS'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </motion.div>
               </motion.div>
             )}

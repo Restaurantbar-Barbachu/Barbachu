@@ -16,12 +16,18 @@ import {
 } from '../core';
 import {
   createInitialSecurePosState,
+  flushQueuedOrderOp,
   securePosApi,
   type OrderToastEvent,
   type SecurePosMutationOptions,
   type SecurePosState,
   type ToastVariant,
 } from '../lib/securePosApi';
+import {
+  flushOfflineOrderQueue,
+  subscribeQueueUpdates,
+  type QueuedOrderOp,
+} from '../lib/offlineOrderQueue';
 import { formatMoney } from '../storage';
 import {
   duplicateOrderItemInList,
@@ -117,11 +123,15 @@ export function useOrderManager({
     reference: '',
   });
 
-  // Server transaction status tracked strictly via securePosApi ('idle' | 'pending' | 'confirmed' | 'error')
+  // Server transaction status tracked strictly via securePosApi ('idle' | 'pending' | 'confirmed' | 'queued' | 'error')
   const [orderSyncState, setOrderSyncState] = useState<SecurePosState>(
     createInitialSecurePosState
   );
   const isOrderMutating = orderSyncState.status === 'pending';
+
+  // IndexedDB offline sync queue state
+  const [queuedOps, setQueuedOps] = useState<QueuedOrderOp[]>([]);
+  const [isFlushingQueue, setIsFlushingQueue] = useState<boolean>(false);
 
   // Transfer / Merge Modal State
   const [moveTableModalOpen, setMoveTableModalOpen] = useState<boolean>(false);
@@ -133,6 +143,102 @@ export function useOrderManager({
 
   const isMutatingRef = useRef(isOrderMutating);
   isMutatingRef.current = isOrderMutating;
+
+  useEffect(() => {
+    return subscribeQueueUpdates((ops) => {
+      setQueuedOps(ops);
+    });
+  }, []);
+
+  const flushOfflineQueue = useCallback(
+    async (force = false) => {
+      if (!firebaseUser) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      setIsFlushingQueue(true);
+      try {
+        const res = await flushOfflineOrderQueue(
+          (op) => flushQueuedOrderOp(op, firebaseUser),
+          { force }
+        );
+        if (res.synced > 0) {
+          notify(
+            `${res.synced} comanda${res.synced === 1 ? '' : 's'} sincronizada${res.synced === 1 ? '' : 's'} desde cola local`,
+            'confirmed',
+            res.remaining > 0 ? `Quedan ${res.remaining} pendientes en IndexedDB.` : 'Cola offline al día.'
+          );
+        }
+        if (res.permanentErrors.length > 0) {
+          const first = res.permanentErrors[0];
+          notify(
+            `Comanda #${first.orderNumber} descartada de la cola`,
+            'error',
+            first.message
+          );
+        }
+      } finally {
+        setIsFlushingQueue(false);
+      }
+    },
+    [firebaseUser, notify]
+  );
+
+  useEffect(() => {
+    if (!firebaseUser || queuedOps.length === 0) return;
+
+    const triggerFlush = () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void flushOfflineQueue(true);
+    };
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        triggerFlush();
+      }
+    };
+
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data && typeof event.data === 'object' && event.data.type === 'FLUSH_OFFLINE_ORDER_QUEUE') {
+        triggerFlush();
+      }
+    };
+
+    // Attempt immediate flush if browser reports online
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      void flushOfflineQueue(false);
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', triggerFlush);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
+    const timer =
+      typeof window !== 'undefined'
+        ? window.setInterval(() => {
+            if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+              void flushOfflineQueue(false);
+            }
+          }, 20_000)
+        : null;
+
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', triggerFlush);
+        if (timer !== null) window.clearInterval(timer);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+    };
+  }, [firebaseUser, queuedOps.length, flushOfflineQueue]);
 
   const secureApiOptions = useMemo<SecurePosMutationOptions>(
     () => ({
@@ -529,7 +635,7 @@ export function useOrderManager({
                 }
               );
 
-              if (res.status !== 'confirmed') {
+              if (res.status !== 'confirmed' && res.status !== 'queued') {
                 notify(res.error || 'Error cancelando producto en Firestore.', 'error');
                 return;
               }
@@ -694,7 +800,7 @@ export function useOrderManager({
       secureApiOptions
     );
 
-    if (res.status !== 'confirmed') {
+    if (res.status !== 'confirmed' && res.status !== 'queued') {
       notify(res.error || 'Error confirmando comanda en Firestore.', 'error');
       return;
     }
@@ -781,7 +887,7 @@ export function useOrderManager({
         detail: `Cuenta #${order.number} confirmada en KDS`,
       });
 
-      if (res.status !== 'confirmed') {
+      if (res.status !== 'confirmed' && res.status !== 'queued') {
         notify(res.error || 'Error actualizando KDS en Firestore.', 'error');
         return;
       }
@@ -838,7 +944,7 @@ export function useOrderManager({
         detail: `${locationLabel(order.service, order.location)} confirmada`,
       });
 
-      if (res.status !== 'confirmed') {
+      if (res.status !== 'confirmed' && res.status !== 'queued') {
         notify(res.error || 'Error avanzando estado en Firestore.', 'error');
         return;
       }
@@ -900,7 +1006,7 @@ export function useOrderManager({
             secureApiOptions
           );
 
-          if (res.status !== 'confirmed') {
+          if (res.status !== 'confirmed' && res.status !== 'queued') {
             notify(res.error || 'Error dividiendo cuenta en Firestore.', 'error');
             return;
           }
@@ -981,7 +1087,7 @@ export function useOrderManager({
       detail: `${currentLoc} → ${targetLocLabel}`,
     });
 
-    if (res.status !== 'confirmed') {
+    if (res.status !== 'confirmed' && res.status !== 'queued') {
       notify(res.error || 'Error cambiando mesa en Firestore.', 'error');
       return;
     }
@@ -1025,7 +1131,7 @@ export function useOrderManager({
         secureApiOptions
       );
 
-      if (res.status !== 'confirmed') {
+      if (res.status !== 'confirmed' && res.status !== 'queued') {
         notify(res.error || 'Error uniendo cuentas en Firestore.', 'error');
         return;
       }
@@ -1077,7 +1183,7 @@ export function useOrderManager({
             secureApiOptions
           );
 
-          if (res.status !== 'confirmed') {
+          if (res.status !== 'confirmed' && res.status !== 'queued') {
             notify(res.error || 'Error cancelando cuenta en Firestore.', 'error');
             return;
           }
@@ -1159,7 +1265,7 @@ export function useOrderManager({
                 }
               );
 
-              if (res.status !== 'confirmed') {
+              if (res.status !== 'confirmed' && res.status !== 'queued') {
                 notify(res.error || 'Error aplicando descuento en Firestore.', 'error');
                 return;
               }
@@ -1216,7 +1322,7 @@ export function useOrderManager({
       detail: `Cuenta #${selectedOrder.number} restaurada a ${formatMoney(sub)}`,
     });
 
-    if (res.status !== 'confirmed') {
+    if (res.status !== 'confirmed' && res.status !== 'queued') {
       notify(res.error || 'Error retirando descuento en Firestore.', 'error');
       return;
     }
@@ -1284,7 +1390,7 @@ export function useOrderManager({
             }
           );
 
-          if (res.status !== 'confirmed') {
+          if (res.status !== 'confirmed' && res.status !== 'queued') {
             notify(res.error || 'Error reabriendo venta en Firestore.', 'error');
             return;
           }
@@ -1369,6 +1475,10 @@ export function useOrderManager({
     setMoveTargetLocation,
     orderSyncState,
     isOrderMutating,
+    queuedOps,
+    pendingQueueCount: queuedOps.length,
+    isFlushingQueue,
+    flushOfflineQueue,
     openOrders,
     openOrdersByLocation,
     currentLocOrders,

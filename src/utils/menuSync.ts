@@ -78,6 +78,28 @@ export function formatMenuPrice(priceCents: number): string {
   return Number.isInteger(pesos) ? `$${pesos}` : `$${pesos.toFixed(2)}`;
 }
 
+export function parseMenuPriceToCents(priceStr: string, priceCents?: number): number {
+  if (typeof priceCents === 'number' && Number.isFinite(priceCents) && priceCents > 0) {
+    return Math.round(priceCents);
+  }
+  const match = String(priceStr || '').replace(/,/g, '').match(/(\d+(?:\.\d{1,2})?)/);
+  if (!match) return 0;
+  const parsed = Number.parseFloat(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : 0;
+}
+
+export function inferMenuItemStation(item: Pick<MenuItemData, 'group' | 'name'>): 'cocina' | 'barra' {
+  const text = `${item.group || ''} ${item.name || ''}`.toLowerCase();
+  if (
+    /cerveza|michelada|bebida|sin alcohol|refresco|agua|limonada|clamato|copa|preparado|vodka|jack|mega|cubeta/.test(
+      text
+    )
+  ) {
+    return 'barra';
+  }
+  return 'cocina';
+}
+
 export function buildWhatsAppOrderUrl(item?: Pick<MenuItemData, 'name' | 'price'> | null): string {
   const msg = item
     ? `Hola, quiero pedir: ${item.name} (${item.price})`

@@ -84,7 +84,7 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
                 Alertas Push de Pedidos
               </h3>
               <p className="text-xs text-[rgba(240,230,211,0.72)]">
-                Notificaciones del Service Worker cuando llega una nueva comanda al POS.
+                Notificaciones del Service Worker cuando llega una nueva comanda al POS o un pedido desde el menú digital.
               </p>
             </div>
           </div>

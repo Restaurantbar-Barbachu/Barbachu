@@ -108,7 +108,13 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
   onSignOutGoogle,
 }) => {
   const [roleFilter, setRoleFilter] = useState<'todos' | UserRole>('todos');
-  const [selectedId, setSelectedId] = useState<string>(() => activeUser?.id || users[0]?.id || '');
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    const firebaseEmail = firebaseUser?.email?.trim().toLowerCase();
+    const matchedByEmail = firebaseEmail
+      ? (users || []).find((u) => u.email?.trim().toLowerCase() === firebaseEmail)
+      : undefined;
+    return matchedByEmail?.id || activeUser?.id || users[0]?.id || '';
+  });
   const [pin, setPin] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [verifying, setVerifying] = useState<boolean>(false);
@@ -138,10 +144,16 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
   );
 
   useEffect(() => {
-    if (!selectedId && users.length > 0) {
-      setSelectedId(activeUser?.id || users[0].id);
+    if (!users.length) return;
+    const existsInUsers = Boolean(selectedId && users.some((u) => u.id === selectedId));
+    if (!existsInUsers) {
+      const firebaseEmail = firebaseUser?.email?.trim().toLowerCase();
+      const matchedByEmail = firebaseEmail
+        ? users.find((u) => u.email?.trim().toLowerCase() === firebaseEmail)
+        : undefined;
+      setSelectedId(matchedByEmail?.id || activeUser?.id || users[0].id);
     }
-  }, [users, selectedId, activeUser?.id]);
+  }, [users, selectedId, activeUser?.id, firebaseUser?.email]);
 
   useEffect(() => {
     const status = sharedPinRateLimiter.check(rlScope);
@@ -199,7 +211,8 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
         selectedEmployee.id,
         candidatePin,
         firebaseUser,
-        authorizedEmails
+        authorizedEmails,
+        users
       );
       if (res.ok && res.user) {
         sharedPinRateLimiter.reset(rlScope);
@@ -220,13 +233,14 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
         }
         setTimeout(() => setPin(''), 260);
       }
-    } catch {
-      setErrorMsg('Error al validar el PIN en Firestore.');
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? err.message : 'Error al validar el PIN en Firestore.';
+      setErrorMsg(detail);
       setTimeout(() => setPin(''), 260);
     } finally {
       setVerifying(false);
     }
-  }, [authorizedEmails, firebaseUser, onAuthenticated, rlScope, selectedEmployee, verifying]);
+  }, [authorizedEmails, firebaseUser, onAuthenticated, rlScope, selectedEmployee, users, verifying]);
 
   const handleDigit = useCallback((digit: string) => {
     if (verifying || isLocked || !selectedEmployee || pin.length >= 4) return;

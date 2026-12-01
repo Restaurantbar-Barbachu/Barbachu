@@ -54,6 +54,7 @@ import {
   fsSaveProduct,
   fsSaveStaffUser,
   fsSaveTimeClock,
+  fsSyncAuthorizedStaffEmails,
   fsUpdatePosPermissionsAndEmails,
   fsUpdateRestaurantConfig,
   fsVerifyAnyAdminPinFromFirestore,
@@ -178,6 +179,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Authorized Google emails
   const [newAuthEmail, setNewAuthEmail] = useState<string>('');
+  const [syncingAuthEmails, setSyncingAuthEmails] = useState<boolean>(false);
 
   // Attendance & MinStock modals
   const [clockModalOpen, setClockModalOpen] = useState<boolean>(false);
@@ -688,7 +690,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       email: emailNormalized || undefined,
     };
 
-    const nextEmails = emailNormalized ? ensureEmailList([...authorizedEmails, emailNormalized]) : authorizedEmails;
+    const staffEmails = (state.users || [])
+      .map((u) => (u.email || '').trim().toLowerCase())
+      .filter(Boolean);
+    const nextEmails = ensureEmailList([
+      ...authorizedEmails,
+      ...staffEmails,
+      ...(emailNormalized ? [emailNormalized] : []),
+    ]);
     const now = new Date().toISOString();
     const auditEntry: AuditLogEntry = {
       id: uid(),
@@ -705,30 +714,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       audit: [...prev.audit, auditEntry],
     }));
 
-    if (firebaseUser) {
-      void fsSaveStaffUser(newUser, firebaseUser, nextEmails, workspaceOwnerUid, auditEntry).catch((err) => {
-        notify(`Error guardando empleado en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`);
-      });
-      if (emailNormalized) {
-        void fsUpdatePosPermissionsAndEmails(state.permissions, nextEmails, firebaseUser, {
-          id: uid(),
-          at: now,
-          user: actingAdminName,
-          action: 'Acceso Google autorizado',
-          detail: `Correo ${emailNormalized} autorizado para terminal multi-dispositivo`,
-        }).catch((err) => {
-          notify(`Error autorizando acceso Google: ${err instanceof Error ? err.message : 'Sin permisos'}`);
-        });
-      }
-    }
-
     setShowAddUserModal(false);
     setNewUserName('');
     setNewUserPin('');
     setShowNewUserPin(false);
     setNewUserArea('');
     setNewUserEmail('');
-    notify(`Empleado "${name}" registrado y sincronizado.`);
+
+    if (firebaseUser) {
+      if (!isFirebaseAdmin) {
+        notify(
+          `Empleado "${name}" guardado localmente. Inicia sesión Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) para sincronizar accesos en otros dispositivos.`
+        );
+        return;
+      }
+      try {
+        await fsSaveStaffUser(newUser, firebaseUser, nextEmails, workspaceOwnerUid, auditEntry);
+        if (emailNormalized) {
+          await fsUpdatePosPermissionsAndEmails(state.permissions, nextEmails, firebaseUser, {
+            id: uid(),
+            at: now,
+            user: actingAdminName,
+            action: 'Acceso Google autorizado',
+            detail: `Correo ${emailNormalized} autorizado para terminal multi-dispositivo`,
+          });
+          await fsSyncAuthorizedStaffEmails(firebaseUser, undefined, nextEmails);
+        }
+        notify(`Empleado "${name}" registrado y autorizado en la nube.`);
+      } catch (err) {
+        notify(
+          `Error guardando empleado en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`
+        );
+      }
+      return;
+    }
+
+    notify(`Empleado "${name}" registrado.`);
   };
 
   // Open Full Edit Employee Modal (PIN left blank unless operator wants to rotate it)
@@ -806,9 +827,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       email: cleanEmail || undefined,
     };
 
-    const nextEmails = cleanEmail
-      ? ensureEmailList([...authorizedEmails, cleanEmail])
-      : authorizedEmails;
+    const staffEmails = (state.users || [])
+      .map((u) => (u.id === editingUser.id ? cleanEmail : (u.email || '').trim().toLowerCase()))
+      .filter(Boolean);
+    const nextEmails = ensureEmailList([
+      ...authorizedEmails,
+      ...staffEmails,
+      ...(cleanEmail ? [cleanEmail] : []),
+    ]);
     const now = new Date().toISOString();
     const auditEntry: AuditLogEntry = {
       id: uid(),
@@ -826,25 +852,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       audit: [...prev.audit, auditEntry],
     }));
 
-    if (firebaseUser) {
-      void fsSaveStaffUser(updatedUser, firebaseUser, nextEmails, workspaceOwnerUid, auditEntry).catch((err) => {
-        notify(`Error actualizando empleado en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`);
-      });
-      if (cleanEmail && cleanEmail !== (editingUser.email || '').toLowerCase()) {
-        void fsUpdatePosPermissionsAndEmails(state.permissions, nextEmails, firebaseUser, {
-          id: uid(),
-          at: now,
-          user: actingAdminName,
-          action: 'Acceso Google autorizado',
-          detail: `Correo ${cleanEmail} vinculado a ${cleanName}`,
-        }).catch((err) => {
-          notify(`Error actualizando acceso Google: ${err instanceof Error ? err.message : 'Sin permisos'}`);
-        });
-      }
-    }
-
     setShowEditPin(false);
     setEditingUser(null);
+
+    if (firebaseUser) {
+      if (!isFirebaseAdmin) {
+        notify(
+          `Datos de "${cleanName}" actualizados localmente. Inicia sesión Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) para replicar accesos en la nube.`
+        );
+        return;
+      }
+      try {
+        await fsSaveStaffUser(updatedUser, firebaseUser, nextEmails, workspaceOwnerUid, auditEntry);
+        if (cleanEmail) {
+          await fsUpdatePosPermissionsAndEmails(state.permissions, nextEmails, firebaseUser, {
+            id: uid(),
+            at: now,
+            user: actingAdminName,
+            action: 'Acceso Google autorizado',
+            detail: `Correo ${cleanEmail} vinculado a ${cleanName}`,
+          });
+          await fsSyncAuthorizedStaffEmails(firebaseUser, undefined, nextEmails);
+        }
+        notify(`Datos de "${cleanName}" y acceso multi-dispositivo actualizados en la nube.`);
+      } catch (err) {
+        notify(
+          `Error actualizando empleado en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`
+        );
+      }
+      return;
+    }
+
     notify(`Datos de "${cleanName}" actualizados.`);
   };
 
@@ -954,6 +992,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     setNewAuthEmail('');
     notify(`Correo ${emailClean} autorizado.`);
+  };
+
+  const handleSyncStaffEmailsCloud = async () => {
+    if (!firebaseUser) {
+      notify('Conecta una sesión Google para sincronizar en la nube.');
+      return;
+    }
+    if (!isFirebaseAdmin) {
+      notify(
+        `Debes iniciar sesión con la cuenta Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) para propagar accesos a todos los dispositivos.`
+      );
+      return;
+    }
+    setSyncingAuthEmails(true);
+    try {
+      const staffEmails = (state.users || [])
+        .map((u) => (u.email || '').trim().toLowerCase())
+        .filter(Boolean);
+      const seedEmails = ensureEmailList([...authorizedEmails, ...staffEmails]);
+      const auditEntry: AuditLogEntry = {
+        id: uid(),
+        at: new Date().toISOString(),
+        user: actingAdminName,
+        action: 'Sincronización de accesos',
+        detail: `Propagación manual de ${seedEmails.length} correo(s) en Firestore`,
+      };
+      const result = await fsSyncAuthorizedStaffEmails(firebaseUser, auditEntry, seedEmails);
+      setState((prev) => ({
+        ...prev,
+        authorizedEmails: result.emails,
+        audit: [...prev.audit, auditEntry],
+      }));
+      notify(
+        `Accesos sincronizados (${result.emails.length} correos en ${result.updatedCollections} colecciones).`
+      );
+    } catch (err) {
+      notify(
+        `No se pudieron sincronizar accesos: ${err instanceof Error ? err.message : 'Sin permisos'}`
+      );
+    } finally {
+      setSyncingAuthEmails(false);
+    }
   };
 
   const handleRemoveAuthorizedEmail = (emailToRemove: string) => {
@@ -1746,14 +1826,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {/* Authorized Google Accounts */}
           <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 space-y-4">
-            <div>
-              <h4 className="font-serif font-bold text-base text-white text-balance">
-                Cuentas Google Autorizadas (Sincronización Firestore)
-              </h4>
-              <p className="text-xs text-[rgba(240,230,211,0.72)]">
-                Solo estos correos verificados pueden abrir sesión en tablets, comandero y caja.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="font-serif font-bold text-base text-white text-balance">
+                  Cuentas Google Autorizadas (Sincronización Firestore)
+                </h4>
+                <p className="text-xs text-[rgba(240,230,211,0.72)]">
+                  Solo estos correos verificados pueden abrir sesión en tablets, comandero y caja.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={syncingAuthEmails || !firebaseUser}
+                onClick={() => void handleSyncStaffEmailsCloud()}
+                className="min-h-[42px] px-4 py-2 rounded-2xl bg-[#173c34] hover:bg-[#28584c] border border-[#25d366]/40 text-[#25d366] text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+              >
+                {syncingAuthEmails ? 'Sincronizando accesos...' : 'Sincronizar accesos en nube'}
+              </button>
             </div>
+            {firebaseUser && !isFirebaseAdmin && (
+              <div className="p-3.5 rounded-2xl bg-[#e5a43b]/15 border border-[#e5a43b]/40 text-xs text-[#eed889] flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-[#e5a43b] shrink-0 mt-0.5" />
+                <span>
+                  Este dispositivo usa la sesión Google <strong className="text-white">{firebaseUser.email}</strong> (operador). Para guardar nuevos empleados o autorizar correos en la nube, inicia sesión con la cuenta Google Admin (<strong className="text-white">{BOOTSTRAPPED_ADMIN_EMAIL}</strong>).
+                </span>
+              </div>
+            )}
             <form onSubmit={handleAddAuthorizedEmail} className="flex flex-col sm:flex-row gap-2 text-xs">
               <input
                 type="email"

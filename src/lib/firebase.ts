@@ -386,6 +386,9 @@ export function formatGoogleAuthError(error: unknown): string {
   if (code === 'auth/network-request-failed') {
     return 'Error de red al conectar con Google. Revisa tu conexión WiFi o datos.';
   }
+  if (msg.toLowerCase().includes('disallowed_useragent')) {
+    return 'Google bloqueó el acceso dentro del WebView nativo. Usa tu correo y PIN de empleado para ingresar al POS.';
+  }
   if (code === 'auth/unauthorized-domain') {
     return 'Este dominio no está autorizado en Firebase Auth para iniciar sesión con Google.';
   }

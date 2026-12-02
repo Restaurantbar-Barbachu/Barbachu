@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { initNativeAndroidBridge } from './lib/capacitorBridge';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -13,6 +14,8 @@ ReactDOM.createRoot(rootElement).render(
     <App />
   </React.StrictMode>
 );
+
+void initNativeAndroidBridge();
 
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;

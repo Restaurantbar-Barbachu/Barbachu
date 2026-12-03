@@ -11,13 +11,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowRight, Package, TrendingUp } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Package, ShieldAlert, TrendingUp } from 'lucide-react';
 import type { FullPosState } from '../types';
 import { formatMoney } from '../storage';
 import {
   buildHourlySalesTrend,
   buildInventoryLevels,
   buildSalesTrend,
+  buildStockThresholdMonitor,
   type InventoryHealthStatus,
 } from '../utils/dashboardMetrics';
 
@@ -87,6 +88,7 @@ const InventoryTooltip = ({
       fullName: string;
       stock: number;
       minStock: number;
+      maxStock?: number;
       unidad: string;
       categoria: string;
       status: InventoryHealthStatus;
@@ -105,7 +107,8 @@ const InventoryTooltip = ({
       </div>
       <div className="font-mono text-white tabular-nums pt-0.5">
         Existencia: <strong className="text-[#e8d090]">{item.stock}</strong> {item.unidad}
-        {' / '}Mínimo: {item.minStock} {item.unidad}
+        {' / '}Mín: {item.minStock}
+        {item.maxStock && item.maxStock > 0 ? ` · Máx: ${item.maxStock}` : ''} {item.unidad}
       </div>
     </div>
   );
@@ -123,6 +126,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
   const dailyTrend = useMemo(() => buildSalesTrend(state.sales, 7), [state.sales]);
   const hourlyTrend = useMemo(() => buildHourlySalesTrend(state.sales), [state.sales]);
   const inventoryMetrics = useMemo(() => buildInventoryLevels(state.inventory, 8), [state.inventory]);
+  const thresholdMonitor = useMemo(() => buildStockThresholdMonitor(state.inventory), [state.inventory]);
 
   const weeklyTotalCents = useMemo(
     () => Math.round(dailyTrend.reduce((acc, p) => acc + p.ventas * 100, 0)),
@@ -361,6 +365,157 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           </div>
           <span className="text-[rgba(240,230,211,0.68)]">Prioridad de resurtido</span>
         </div>
+      </div>
+
+      {/* Full-width Stock Threshold Monitor Card */}
+      <div
+        role={thresholdMonitor.hasLowStockWarning ? 'alert' : undefined}
+        aria-live={thresholdMonitor.hasLowStockWarning ? 'polite' : undefined}
+        className={`xl:col-span-12 p-5 sm:p-6 ios-glass-card space-y-4 ${
+          thresholdMonitor.hasLowStockWarning
+            ? 'border-[#e05252]/45 bg-[#1b1416]/90'
+            : 'border-white/10'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${
+                thresholdMonitor.hasLowStockWarning
+                  ? 'bg-[#e05252]/20 border-[#e05252]/40 text-[#e05252]'
+                  : thresholdMonitor.nearMinItems.length > 0
+                  ? 'bg-[#e5a43b]/15 border-[#e5a43b]/35 text-[#e5a43b]'
+                  : 'bg-[#173c34] border-[#25d366]/30 text-[#25d366]'
+              }`}
+            >
+              {thresholdMonitor.hasLowStockWarning ? (
+                <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+              )}
+            </div>
+            <div>
+              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
+                {thresholdMonitor.hasLowStockWarning
+                  ? 'Advertencia: Stock bajo en inventario'
+                  : 'Monitor de Umbrales de Stock (Mín / Máx)'}
+              </h3>
+              <p className="text-xs text-[rgba(240,230,211,0.75)] tabular-nums">
+                {thresholdMonitor.hasLowStockWarning
+                  ? `${thresholdMonitor.belowMinItems.length} por debajo del mínimo · ${thresholdMonitor.atMinItems.length} en el límite · ${thresholdMonitor.monitoredCount} monitoreados`
+                  : thresholdMonitor.monitoredCount > 0
+                  ? `${thresholdMonitor.monitoredCount} insumos monitoreados · ${thresholdMonitor.nearMinItems.length} próximos al mínimo · ${thresholdMonitor.healthyCount} en rango óptimo`
+                  : 'Sin umbrales mínimos definidos todavía · Configura Stock Mínimo y Máximo en Inventario'}
+              </p>
+            </div>
+          </div>
+
+          {canViewInventory && (
+            <button
+              type="button"
+              onClick={onOpenInventory}
+              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap shrink-0 transition-colors ${
+                thresholdMonitor.hasLowStockWarning
+                  ? 'bg-[#e05252] hover:bg-[#c93b3b] text-white'
+                  : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[#e8d090]'
+              }`}
+            >
+              {thresholdMonitor.hasLowStockWarning ? 'Reabastecer Stock' : 'Configurar Mín / Máx'}
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {thresholdMonitor.warningItems.length > 0 ? (
+          <div className="divide-y divide-white/10">
+            {thresholdMonitor.warningItems.slice(0, 6).map((entry) => (
+              <div
+                key={entry.clave}
+                className="py-3 first:pt-0 last:pb-0 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-bold text-white truncate">{entry.descripcion}</span>
+                    <span aria-hidden="true" className="text-[rgba(240,230,211,0.35)]">·</span>
+                    <span className="text-[rgba(240,230,211,0.68)]">{entry.categoria}</span>
+                    <span aria-hidden="true" className="text-[rgba(240,230,211,0.35)]">·</span>
+                    <span className="font-semibold text-[#e05252] inline-flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      {entry.stock <= 0
+                        ? 'Stock bajo (Agotado)'
+                        : entry.isBelowMin
+                        ? `Stock bajo (−${entry.deficitToMin} ${entry.unidad} bajo mínimo)`
+                        : 'Stock bajo (En límite mínimo)'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <svg
+                      viewBox="0 0 100 6"
+                      className="w-40 sm:w-52 h-1.5 rounded-full overflow-hidden shrink-0"
+                      role="img"
+                      aria-label={`Nivel de ${entry.descripcion}: ${entry.stock} de mínimo ${entry.minStock} ${entry.unidad}`}
+                    >
+                      <rect x="0" y="0" width="100" height="6" rx="3" fill="rgba(255,255,255,0.1)" />
+                      <rect
+                        x="0"
+                        y="0"
+                        width={Math.max(entry.stock > 0 ? 4 : 0, entry.fillPercent)}
+                        height="6"
+                        rx="3"
+                        fill={entry.isBelowMin ? '#e05252' : '#e5a43b'}
+                      />
+                      {entry.minMarkerPercent > 0 && (
+                        <line
+                          x1={entry.minMarkerPercent}
+                          y1="0"
+                          x2={entry.minMarkerPercent}
+                          y2="6"
+                          stroke="#f0e6d3"
+                          strokeWidth="1.5"
+                        />
+                      )}
+                    </svg>
+                    <span className="font-mono tabular-nums text-[rgba(240,230,211,0.75)]">
+                      Actual <strong className="text-[#e05252]">{entry.stock}</strong> / Mín{' '}
+                      <strong className="text-white">{entry.minStock}</strong>
+                      {entry.maxStock > 0 ? ` / Máx ${entry.maxStock}` : ''} {entry.unidad}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="font-mono tabular-nums text-left md:text-right shrink-0">
+                  <div className="text-[rgba(240,230,211,0.65)]">Compra sugerida</div>
+                  <div className="font-bold text-[#e8d090]">
+                    +{entry.suggestedReorder} {entry.unidad}
+                  </div>
+                </div>
+              </div>
+            ))}
+            {thresholdMonitor.warningItems.length > 6 && (
+              <div className="pt-3 text-xs text-[rgba(240,230,211,0.72)] tabular-nums">
+                Y {thresholdMonitor.warningItems.length - 6} artículo(s) más con advertencia de stock bajo en Inventario.
+              </div>
+            )}
+          </div>
+        ) : thresholdMonitor.nearMinItems.length > 0 ? (
+          <div className="divide-y divide-white/10">
+            {thresholdMonitor.nearMinItems.slice(0, 4).map((entry) => (
+              <div
+                key={entry.clave}
+                className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs tabular-nums"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-white">{entry.descripcion}</span>
+                  <span className="text-[rgba(240,230,211,0.65)]"> · Próximo a umbral mínimo</span>
+                </div>
+                <span className="font-mono text-[#e5a43b] shrink-0">
+                  {entry.stock} / Mín {entry.minStock} {entry.unidad}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     </section>
   );

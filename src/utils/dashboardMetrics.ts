@@ -1,4 +1,5 @@
 import { lineTotalCents } from '../core';
+import { computeSuggestedReorderQty } from '../data/stockThresholdsGuide';
 import type { InventoryItem, Sale, SoftProduct } from '../types';
 
 export type InventoryHealthStatus = 'critico' | 'bajo' | 'optimo';
@@ -24,6 +25,7 @@ export interface InventoryLevelPoint {
   unidad: string;
   stock: number;
   minStock: number;
+  maxStock: number;
   costo: number;
   valorTotal: number;
   status: InventoryHealthStatus;
@@ -148,6 +150,7 @@ export function buildInventoryLevels(
   const mapped: InventoryLevelPoint[] = items.map((item) => {
     const stock = Math.max(0, Number(item.stock) || 0);
     const minStock = Math.max(0, Number(item.minStock) || 0);
+    const maxStock = Math.max(0, Number(item.maxStock) || 0);
     const costo = Math.max(0, Number(item.costo) || 0);
     const valorTotal = Math.round(stock * costo * 100) / 100;
     const status = classifyInventoryHealth(stock, minStock);
@@ -170,6 +173,7 @@ export function buildInventoryLevels(
       unidad: item.unidad || 'Pza',
       stock,
       minStock,
+      maxStock,
       costo,
       valorTotal,
       status,
@@ -194,6 +198,125 @@ export function buildInventoryLevels(
     healthyCount,
     totalValuation: Math.round(totalValuation * 100) / 100,
     chartItems: mapped.slice(0, Math.max(1, maxItems)),
+  };
+}
+
+export interface StockThresholdMonitorEntry {
+  clave: number;
+  descripcion: string;
+  categoria: string;
+  unidad: string;
+  stock: number;
+  minStock: number;
+  maxStock: number;
+  isBelowMin: boolean;
+  isAtMin: boolean;
+  isNearMin: boolean;
+  isOverMax: boolean;
+  deficitToMin: number;
+  suggestedReorder: number;
+  fillPercent: number;
+  minMarkerPercent: number;
+}
+
+export interface StockThresholdMonitorReport {
+  monitoredCount: number;
+  healthyCount: number;
+  belowMinItems: StockThresholdMonitorEntry[];
+  atMinItems: StockThresholdMonitorEntry[];
+  nearMinItems: StockThresholdMonitorEntry[];
+  overMaxItems: StockThresholdMonitorEntry[];
+  warningItems: StockThresholdMonitorEntry[];
+  hasLowStockWarning: boolean;
+}
+
+export function buildStockThresholdMonitor(
+  inventory: Record<number, InventoryItem> | undefined
+): StockThresholdMonitorReport {
+  const items = Object.values(inventory || {});
+  const belowMinItems: StockThresholdMonitorEntry[] = [];
+  const atMinItems: StockThresholdMonitorEntry[] = [];
+  const nearMinItems: StockThresholdMonitorEntry[] = [];
+  const overMaxItems: StockThresholdMonitorEntry[] = [];
+  let monitoredCount = 0;
+  let healthyCount = 0;
+
+  for (const item of items) {
+    const stock = Math.max(0, Number(item.stock) || 0);
+    const minStock = Math.max(0, Number(item.minStock) || 0);
+    const maxStock = Math.max(0, Number(item.maxStock) || 0);
+
+    if (minStock <= 0 && maxStock <= 0) continue;
+    monitoredCount += 1;
+
+    const isBelowMin = minStock > 0 && stock < minStock;
+    const isAtMin = minStock > 0 && stock === minStock;
+    const isNearMin = minStock > 0 && stock > minStock && stock <= minStock * 1.35;
+    const isOverMax = maxStock > 0 && stock > maxStock;
+
+    const scaleCeiling =
+      maxStock > minStock ? maxStock : Math.max(minStock * 2, stock, 1);
+    const fillPercent = Math.min(100, Math.max(0, Math.round((stock / scaleCeiling) * 100)));
+    const minMarkerPercent =
+      minStock > 0 ? Math.min(100, Math.max(2, Math.round((minStock / scaleCeiling) * 100))) : 0;
+
+    const entry: StockThresholdMonitorEntry = {
+      clave: item.clave,
+      descripcion: String(item.descripcion || `Insumo ${item.clave}`).trim(),
+      categoria: item.categoria || 'General',
+      unidad: item.unidad || 'Pza',
+      stock,
+      minStock,
+      maxStock,
+      isBelowMin,
+      isAtMin,
+      isNearMin,
+      isOverMax,
+      deficitToMin: isBelowMin ? Math.round((minStock - stock) * 100) / 100 : 0,
+      suggestedReorder: computeSuggestedReorderQty({ stock, minStock, maxStock }),
+      fillPercent,
+      minMarkerPercent,
+    };
+
+    if (isBelowMin) {
+      belowMinItems.push(entry);
+    } else if (isAtMin) {
+      atMinItems.push(entry);
+    } else if (isNearMin) {
+      nearMinItems.push(entry);
+    } else if (isOverMax) {
+      overMaxItems.push(entry);
+      healthyCount += 1;
+    } else {
+      healthyCount += 1;
+    }
+  }
+
+  const byUrgency = (a: StockThresholdMonitorEntry, b: StockThresholdMonitorEntry) => {
+    if (a.stock === 0 && b.stock > 0) return -1;
+    if (b.stock === 0 && a.stock > 0) return 1;
+    const ratioA = a.minStock > 0 ? a.stock / a.minStock : a.stock;
+    const ratioB = b.minStock > 0 ? b.stock / b.minStock : b.stock;
+    if (ratioA !== ratioB) return ratioA - ratioB;
+    return a.descripcion.localeCompare(b.descripcion, 'es');
+  };
+
+  belowMinItems.sort(byUrgency);
+  atMinItems.sort(byUrgency);
+  nearMinItems.sort(byUrgency);
+  overMaxItems.sort((a, b) => b.stock - a.stock);
+
+  const warningItems = [...belowMinItems, ...atMinItems];
+
+  return {
+    monitoredCount,
+    healthyCount,
+    belowMinItems,
+    atMinItems,
+    nearMinItems,
+    overMaxItems,
+    warningItems,
+    hasLowStockWarning: warningItems.length > 0,
   };
 }
 

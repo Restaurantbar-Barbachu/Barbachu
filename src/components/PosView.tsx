@@ -80,6 +80,7 @@ import { IosPinPadModal } from './IosPinPadModal';
 import { DeviceSyncModal } from './DeviceSyncModal';
 import { PushNotificationsModal } from './PushNotificationsModal';
 import { PWAInstallButton } from './PwaControls';
+import { SwipeToDeleteRow } from './SwipeToDeleteRow';
 import { useOnlineStatus } from '../hooks/usePwaStatus';
 import { useOrderPushNotifications } from '../hooks/useOrderPushNotifications';
 import {
@@ -2284,22 +2285,29 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
               {/* Critical Inventory Alert Banner if low stock exists */}
               {canViewInventory && lowStockItems.length > 0 && (
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-[#e05252]/20 via-[#1e222b] to-[#16191f] border border-[#e05252]/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
+                <div
+                  role="alert"
+                  className="p-4 rounded-2xl bg-[#1e1518] border border-[#e05252]/45 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg"
+                >
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-[#e05252]/20 text-[#e05252] flex items-center justify-center shrink-0">
-                      <AlertTriangle className="w-5 h-5" />
+                      <AlertTriangle className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                        <span>Alerta de Inventario Crítico</span>
-                        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[#e05252] text-white tabular-nums">
-                          {lowStockItems.length} insumo{lowStockItems.length > 1 ? 's' : ''} bajo mínimo
+                      <h4 className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
+                        <span>Advertencia de Stock Bajo</span>
+                        <span aria-hidden="true" className="text-white/30">·</span>
+                        <span className="text-xs font-bold text-[#ff7b7b] tabular-nums">
+                          {lowStockItems.length} insumo{lowStockItems.length > 1 ? 's' : ''} en o bajo mínimo
                         </span>
                       </h4>
-                      <p className="text-xs text-[#eed889] mt-0.5">
-                        Insumos en nivel bajo:{' '}
-                        {lowStockItems.slice(0, 4).map((i) => `${i.descripcion} (${i.stock} ${i.unidad})`).join(', ')}
-                        {lowStockItems.length > 4 ? ` y ${lowStockItems.length - 4} más...` : '.'}
+                      <p className="text-xs text-[#eed889] mt-0.5 tabular-nums">
+                        Stock bajo en:{' '}
+                        {lowStockItems
+                          .slice(0, 4)
+                          .map((i) => `${i.descripcion} (${i.stock}/${i.minStock} ${i.unidad})`)
+                          .join(', ')}
+                        {lowStockItems.length > 4 ? ` y ${lowStockItems.length - 4} más.` : '.'}
                       </p>
                     </div>
                   </div>
@@ -2308,7 +2316,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     onClick={() => {
                       setView('inventory');
                     }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#e05252] hover:bg-[#c93b3b] text-white text-xs font-bold transition-colors shadow-md whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#e05252] hover:bg-[#c93b3b] text-white text-xs font-bold transition-colors shadow-md whitespace-nowrap shrink-0"
                   >
                     Ver Insumos en Alerta →
                   </button>
@@ -3046,6 +3054,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   )}
 
                   {/* Cart items list */}
+                  {cart.length > 0 && (
+                    <p className="xl:hidden text-[11px] text-[rgba(240,230,211,0.62)]">
+                      Desliza un artículo a la izquierda para quitarlo de la comanda.
+                    </p>
+                  )}
                   <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                     {cart.length === 0 ? (
                       <div className="py-10 text-center text-[rgba(240,230,211,0.68)] text-xs">
@@ -3062,8 +3075,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               animate={{ opacity: 1, scale: 1 }}
                               exit={{ opacity: 0, scale: 0.96 }}
                               transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
-                              className="p-3 rounded-2xl bg-[#0a0a0b]/55 border border-white/10 space-y-2"
                             >
+                              <SwipeToDeleteRow
+                                itemName={item.name}
+                                onDelete={() => handleCancelItem(targetId)}
+                                disabled={isOrderMutating}
+                                deleteLabel="Eliminar"
+                              >
+                                <div className="p-3 rounded-2xl bg-[#131418] border border-white/10 space-y-2">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="text-xs font-bold text-white leading-snug">{item.name}</div>
@@ -3249,6 +3268,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                   {formatMoney(lineTotalCents(item))}
                                 </span>
                               </div>
+                                </div>
+                              </SwipeToDeleteRow>
                             </motion.div>
                           );
                         })}

@@ -4,12 +4,14 @@ import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   Bell,
+  BookOpen,
   Download,
   Edit3,
   Package,
   Plus,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -17,6 +19,12 @@ import { useDialogA11y } from '../hooks/useDialogA11y';
 import { FullPosState, InventoryItem, InventoryMovement, AuditLogEntry } from '../types';
 import { formatMoney } from '../storage';
 import { uid } from '../core';
+import {
+  buildStockGuideCsvData,
+  computeSuggestedReorderQty,
+  STOCK_THRESHOLDS_GUIDELINES,
+  suggestStockThresholds,
+} from '../data/stockThresholdsGuide';
 import {
   fsCreateInventoryItem,
   fsDeleteInventoryItem,
@@ -58,6 +66,8 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   const [newCost, setNewCost] = useState<string>('0');
   const [newStock, setNewStock] = useState<string>('10');
   const [newMinStock, setNewMinStock] = useState<string>('3');
+  const [newMaxStock, setNewMaxStock] = useState<string>('12');
+  const [isGuideOpen, setIsGuideOpen] = useState<boolean>(false);
 
   // Modal action state
   const [modalAction, setModalAction] = useState<{
@@ -65,6 +75,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
     type: 'entrada' | 'ajuste' | 'merma' | 'minStock';
   } | null>(null);
   const [modalQty, setModalQty] = useState<string>('');
+  const [modalMaxStock, setModalMaxStock] = useState<string>('');
   const [modalCost, setModalCost] = useState<string>('');
   const [modalReason, setModalReason] = useState<string>('');
   const [pendingMermaAuth, setPendingMermaAuth] = useState<{
@@ -85,6 +96,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   const [editUnit, setEditUnit] = useState<string>('');
   const [editCost, setEditCost] = useState<string>('0');
   const [editMinStock, setEditMinStock] = useState<string>('0');
+  const [editMaxStock, setEditMaxStock] = useState<string>('0');
 
   const canEditInventoryMeta = isFirebaseAdmin || state.activeUser.role === 'admin';
 
@@ -95,10 +107,12 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
     setEditUnit(item.unidad);
     setEditCost(String(item.costo));
     setEditMinStock(String(item.minStock));
+    setEditMaxStock(String(item.maxStock ?? 0));
   };
 
   const openActionModal = (item: InventoryItem, type: 'entrada' | 'ajuste' | 'merma' | 'minStock') => {
     setModalQty(type === 'minStock' ? String(item.minStock ?? 0) : type === 'ajuste' ? String(item.stock ?? 0) : '');
+    setModalMaxStock(type === 'minStock' ? String(item.maxStock ?? 0) : '');
     setModalCost(item.costo > 0 ? String(item.costo) : '');
     setModalReason('');
     setModalAction({ item, type });
@@ -107,6 +121,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   useDialogA11y(Boolean(modalAction), () => setModalAction(null));
   useDialogA11y(confirmDeleteClave !== null, () => setConfirmDeleteClave(null));
   useDialogA11y(Boolean(editMetaItem), () => setEditMetaItem(null));
+  useDialogA11y(isGuideOpen, () => setIsGuideOpen(false));
 
   const inventoryList = useMemo(() => Object.values(state.inventory || {}), [state.inventory]);
 
@@ -140,6 +155,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
     const costNum = Number(newCost);
     const stockNum = Number(newStock);
     const minStockNum = Number(newMinStock);
+    const maxStockNum = Number(newMaxStock);
 
     if (!newDesc.trim()) {
       notify('Ingresa la descripción del insumo o producto.');
@@ -159,6 +175,13 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       return;
     }
 
+    const safeMin = Number.isFinite(minStockNum) && minStockNum >= 0 ? minStockNum : 0;
+    const safeMax = Number.isFinite(maxStockNum) && maxStockNum >= 0 ? maxStockNum : 0;
+    if (safeMax > 0 && safeMax < safeMin) {
+      notify('El stock máximo debe ser mayor o igual al stock mínimo.');
+      return;
+    }
+
     const newItem: InventoryItem = {
       clave: claveNum,
       descripcion: newDesc.trim(),
@@ -166,7 +189,8 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       unidad: newUnit.trim(),
       costo: Number.isFinite(costNum) && costNum >= 0 ? costNum : 0,
       stock: Number.isFinite(stockNum) && stockNum >= 0 ? stockNum : 0,
-      minStock: Number.isFinite(minStockNum) && minStockNum >= 0 ? minStockNum : 0,
+      minStock: safeMin,
+      ...(safeMax > 0 ? { maxStock: safeMax } : {}),
     };
 
     const now = new Date().toISOString();
@@ -311,17 +335,30 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
     const now = new Date().toISOString();
 
     if (type === 'minStock') {
+      const maxVal = Number(modalMaxStock || 0);
       if (!Number.isFinite(qtyVal) || qtyVal < 0) {
         notify('Ingresa un umbral de stock mínimo válido.');
         return;
       }
-      const updatedItem: InventoryItem = { ...item, minStock: qtyVal };
+      if (!Number.isFinite(maxVal) || maxVal < 0) {
+        notify('Ingresa un stock máximo válido (0 para sin límite).');
+        return;
+      }
+      if (maxVal > 0 && maxVal < qtyVal) {
+        notify('El stock máximo debe ser mayor o igual al stock mínimo.');
+        return;
+      }
+      const updatedItem: InventoryItem = {
+        ...item,
+        minStock: qtyVal,
+        ...(maxVal > 0 ? { maxStock: maxVal } : { maxStock: 0 }),
+      };
       const auditEntry: AuditLogEntry = {
         id: uid(),
         at: now,
         user: state.activeUser.name,
-        action: 'Umbral mínimo actualizado',
-        detail: `${item.descripcion}: umbral fijado a ${qtyVal} ${item.unidad}`,
+        action: 'Umbrales Mín/Máx actualizados',
+        detail: `${item.descripcion}: Mín ${qtyVal} / Máx ${maxVal > 0 ? maxVal : 'Sin tope'} ${item.unidad}`,
       };
 
       setState((prev) => ({
@@ -332,13 +369,14 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
 
       if (firebaseUser) {
         void fsSaveInventoryMovement(updatedItem, null, firebaseUser, authorizedEmails, auditEntry).catch((err) => {
-          notify(`Error actualizando umbral en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`);
+          notify(`Error actualizando umbrales en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`);
         });
       }
 
       setModalAction(null);
       setModalQty('');
-      notify(`Umbral de ${item.descripcion} actualizado a ${qtyVal} ${item.unidad}.`);
+      setModalMaxStock('');
+      notify(`Umbrales de ${item.descripcion} actualizados (Mín ${qtyVal}${maxVal > 0 ? ` / Máx ${maxVal}` : ''} ${item.unidad}).`);
       return;
     }
 
@@ -424,12 +462,21 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
     const cleanUnit = editUnit.trim() || editMetaItem.unidad;
     const costNum = Number(editCost);
     const minNum = Number(editMinStock);
+    const maxNum = Number(editMaxStock || 0);
     if (!Number.isFinite(costNum) || costNum < 0) {
       notify('Ingresa un costo válido ($0.00 o mayor).');
       return;
     }
     if (!Number.isFinite(minNum) || minNum < 0) {
       notify('Ingresa un stock mínimo válido.');
+      return;
+    }
+    if (!Number.isFinite(maxNum) || maxNum < 0) {
+      notify('Ingresa un stock máximo válido.');
+      return;
+    }
+    if (maxNum > 0 && maxNum < minNum) {
+      notify('El stock máximo debe ser mayor o igual al stock mínimo.');
       return;
     }
 
@@ -440,13 +487,14 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       unidad: cleanUnit,
       costo: costNum,
       minStock: minNum,
+      maxStock: maxNum,
     };
     const auditEntry: AuditLogEntry = {
       id: uid(),
       at: new Date().toISOString(),
       user: state.activeUser.name,
       action: 'Insumo editado',
-      detail: `Clave ${updatedItem.clave}: ${cleanDesc} (${cleanCategory} · ${cleanUnit}) · Costo $${costNum.toFixed(2)} · Mín ${minNum}`,
+      detail: `Clave ${updatedItem.clave}: ${cleanDesc} (${cleanCategory} · ${cleanUnit}) · Costo $${costNum.toFixed(2)} · Mín ${minNum} · Máx ${maxNum}`,
     };
 
     setState((prev) => ({
@@ -466,7 +514,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   };
 
   const handleExportCsv = () => {
-    const headers = ['Clave', 'Descripcion', 'Categoria', 'Unidad', 'Costo_Unitario', 'Stock_Actual', 'Stock_Minimo'];
+    const headers = ['Clave', 'Descripcion', 'Categoria', 'Unidad', 'Costo_Unitario', 'Stock_Actual', 'Stock_Minimo', 'Stock_Maximo'];
     const rows = inventoryList.map((i) => [
       i.clave,
       i.descripcion,
@@ -475,9 +523,16 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       i.costo.toFixed(2),
       i.stock,
       i.minStock,
+      i.maxStock ?? 0,
     ]);
     downloadCsvFile(`inventario_barbachu_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
     notify('Inventario exportado en CSV.');
+  };
+
+  const handleDownloadThresholdsGuideCsv = () => {
+    const { headers, rows } = buildStockGuideCsvData();
+    downloadCsvFile(`guia_stock_min_max_barbachu.csv`, headers, rows);
+    notify('Plantilla guía de Stock Mínimo y Máximo descargada en CSV.');
   };
 
   return (
@@ -500,6 +555,13 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setIsGuideOpen(true)}
+              className="min-h-[42px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-white border border-white/15 text-xs font-semibold flex items-center gap-2 transition-[background-color,transform] duration-150 active:scale-[0.98]"
+            >
+              <BookOpen className="w-4 h-4 text-[#c8a84b]" /> Guía Mín / Máx
+            </button>
             <button
               type="button"
               onClick={handleExportCsv}
@@ -641,13 +703,14 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                   <th className="pb-3">Categoría</th>
                   <th className="pb-3">Costo Unitario</th>
                   <th className="pb-3">Existencia</th>
-                  <th className="pb-3">Umbral Mínimo</th>
+                  <th className="pb-3">Umbrales (Mín / Máx)</th>
                   <th className="pb-3 pr-2 text-right">Acciones Rápidas</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10">
                 {(activeSubTab === 'alertas' ? lowStockItems : filteredItems).map((item) => {
                   const isLow = item.minStock > 0 && item.stock <= item.minStock;
+                  const reorderQty = isLow ? computeSuggestedReorderQty(item) : 0;
                   return (
                     <tr key={item.clave} className={`hover:bg-white/[0.03] transition-colors ${isLow ? 'bg-[#e05252]/10' : ''}`}>
                       <td className="py-3.5 pl-2 font-mono tabular-nums text-[rgba(240,230,211,0.72)]">{item.clave}</td>
@@ -670,17 +733,24 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                         </span>
                       </td>
                       <td className="py-3.5 font-mono tabular-nums text-[rgba(240,230,211,0.72)]">
-                        {item.minStock} {item.unidad}
+                        <div>
+                          Mín {item.minStock} · Máx {item.maxStock && item.maxStock > 0 ? item.maxStock : '—'} {item.unidad}
+                        </div>
+                        {reorderQty > 0 && (
+                          <div className="text-[11px] text-[#e8d090] font-semibold">
+                            Reponer +{reorderQty} {item.unidad}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 pr-2 text-right space-x-1.5 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => openActionModal(item, 'minStock')}
                           className="min-h-[38px] px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#e8d090] border border-white/15 font-semibold inline-flex items-center gap-1 transition-colors"
-                          title="Establecer umbral de alerta"
+                          title="Establecer umbrales mínimo y máximo"
                         >
                           <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Mínimo</span>
+                          <span>Mín/Máx</span>
                         </button>
                         <button
                           type="button"
@@ -817,27 +887,58 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label htmlFor="inv-new-stock" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Stock Inicial en Existencia</label>
                 <input
                   id="inv-new-stock"
                   type="number"
+                  min="0"
+                  step="any"
                   value={newStock}
                   onChange={(e) => setNewStock(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
                 />
               </div>
               <div>
-                <label htmlFor="inv-new-minstock" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Umbral Mínimo de Alerta (Stock Bajo)</label>
+                <label htmlFor="inv-new-minstock" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Stock Mínimo (Alerta)</label>
                 <input
                   id="inv-new-minstock"
                   type="number"
+                  min="0"
+                  step="any"
                   value={newMinStock}
                   onChange={(e) => setNewMinStock(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
                 />
               </div>
+              <div>
+                <label htmlFor="inv-new-maxstock" className="block text-[rgba(240,230,211,0.72)] mb-1.5 font-semibold">Stock Máximo (Par)</label>
+                <input
+                  id="inv-new-maxstock"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={newMaxStock}
+                  onChange={(e) => setNewMaxStock(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[rgba(240,230,211,0.72)]">
+              <span>Usa la guía de categoría para definir mínimo y máximo de compra.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const s = suggestStockThresholds(newCategory);
+                  setNewMinStock(String(s.minStock));
+                  setNewMaxStock(String(s.maxStock));
+                  notify(`Sugerencia aplicada para ${s.guideline.categoryName}: Mín ${s.minStock} / Máx ${s.maxStock}.`);
+                }}
+                className="min-h-[34px] px-3 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[#e8d090] font-semibold inline-flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> Sugerir Mín / Máx
+              </button>
             </div>
 
             <div className="pt-2 flex items-center justify-end gap-3">
@@ -947,7 +1048,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                     ? 'Registrar Merma / Baja'
                     : modalAction.type === 'ajuste'
                     ? 'Ajustar Conteo Físico'
-                    : 'Configurar Umbral de Alerta'}
+                    : 'Configurar Umbrales Mín / Máx'}
                 </h3>
                 <button
                   type="button"
@@ -982,7 +1083,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                       ? 'Cantidad a descontar (Merma)'
                       : modalAction.type === 'ajuste'
                       ? 'Nueva existencia física total'
-                      : 'Umbral mínimo para alerta'}
+                      : 'Stock Mínimo (dispara alerta de Stock Bajo)'}
                   </label>
                   <input
                     id="inv-modal-qty"
@@ -996,6 +1097,37 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                     className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
                   />
                 </div>
+
+                {modalAction.type === 'minStock' && (
+                  <div className="space-y-2">
+                    <div>
+                      <label htmlFor="inv-modal-maxstock" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
+                        Stock Máximo (Nivel Par / Tope de Compra)
+                      </label>
+                      <input
+                        id="inv-modal-maxstock"
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={modalMaxStock}
+                        onChange={(e) => setModalMaxStock(e.target.value)}
+                        placeholder="0 = Sin límite definido"
+                        className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const s = suggestStockThresholds(modalAction.item.categoria);
+                        setModalQty(String(s.minStock));
+                        setModalMaxStock(String(s.maxStock));
+                      }}
+                      className="min-h-[34px] px-3 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[#e8d090] font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> Sugerir valores para {modalAction.item.categoria}
+                    </button>
+                  </div>
+                )}
 
                 {modalAction.type !== 'minStock' && (
                   <>
@@ -1154,9 +1286,9 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label htmlFor="inv-edit-cost" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Costo Unitario ($)</label>
+                    <label htmlFor="inv-edit-cost" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Costo ($)</label>
                     <input
                       id="inv-edit-cost"
                       type="number"
@@ -1168,7 +1300,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                     />
                   </div>
                   <div>
-                    <label htmlFor="inv-edit-minstock" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Stock Mínimo</label>
+                    <label htmlFor="inv-edit-minstock" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Mínimo</label>
                     <input
                       id="inv-edit-minstock"
                       type="number"
@@ -1176,6 +1308,18 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                       step="any"
                       value={editMinStock}
                       onChange={(e) => setEditMinStock(e.target.value)}
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="inv-edit-maxstock" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">Máximo</label>
+                    <input
+                      id="inv-edit-maxstock"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={editMaxStock}
+                      onChange={(e) => setEditMaxStock(e.target.value)}
                       className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
                     />
                   </div>
@@ -1233,6 +1377,116 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
           return true;
         }}
       />
+
+      {/* GUIDE MODAL: STOCK MIN & MAX */}
+      {isGuideOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="inv-minmax-guide-title"
+            onClick={() => setIsGuideOpen(false)}
+          >
+            <div
+              className="ios-glass-modal max-w-3xl w-full p-6 space-y-5 text-left max-h-[90dvh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+                <div>
+                  <h3 id="inv-minmax-guide-title" className="font-serif font-bold text-lg text-white text-balance">
+                    Guía de Stock Mínimo y Stock Máximo
+                  </h3>
+                  <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
+                    Referencia práctica para evitar faltantes en horas pico y controlar compras en Barbachu (archivo incluido: GUIA_STOCK_MIN_MAX.md).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsGuideOpen(false)}
+                  aria-label="Cerrar guía de stock mínimo y máximo"
+                  className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 space-y-1">
+                  <div className="font-bold text-[#e8d090]">1. Stock Mínimo (Reorden)</div>
+                  <p className="text-[rgba(240,230,211,0.75)] leading-relaxed">
+                    (Consumo Diario × Días de Entrega) + 20% a 30% de seguridad. Si cae debajo, el POS muestra advertencia de Stock Bajo.
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 space-y-1">
+                  <div className="font-bold text-[#25d366]">2. Stock Máximo (Nivel Par)</div>
+                  <p className="text-[rgba(240,230,211,0.75)] leading-relaxed">
+                    Stock Mínimo + (Consumo Diario × Días entre compras). Limita compras en perecederos y cámara fría.
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 space-y-1">
+                  <div className="font-bold text-white">3. Compra Sugerida</div>
+                  <p className="text-[rgba(240,230,211,0.75)] leading-relaxed">
+                    Stock Máximo − Existencia Actual. El monitor de umbrales calcula automáticamente cuánto pedir.
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-white/10 rounded-2xl">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/10 text-[rgba(240,230,211,0.68)] bg-white/[0.03]">
+                      <th className="py-2.5 px-3">Categoría</th>
+                      <th className="py-2.5 px-3">Cobertura Mín / Máx</th>
+                      <th className="py-2.5 px-3">Ejemplos Barbachu</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/10">
+                    {STOCK_THRESHOLDS_GUIDELINES.map((g) => (
+                      <tr key={g.id} className="hover:bg-white/[0.02]">
+                        <td className="py-3 px-3 align-top">
+                          <div className="font-bold text-white">{g.categoryName}</div>
+                          <div className="text-[11px] text-[rgba(240,230,211,0.65)] mt-0.5">
+                            Entrega ~{g.leadTimeDays}d · +{g.safetyBufferPct}% colchón
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 align-top font-mono tabular-nums text-[#e8d090] whitespace-nowrap">
+                          {g.minCoverageDays}d / {g.maxCoverageDays}d
+                        </td>
+                        <td className="py-3 px-3 align-top space-y-1 text-[rgba(240,230,211,0.82)]">
+                          {g.examples.map((ex) => (
+                            <div key={ex.item} className="tabular-nums">
+                              <strong className="text-white">{ex.item}</strong>: Mín {ex.minStock} / Máx {ex.maxStock} {ex.unidad}
+                            </div>
+                          ))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handleDownloadThresholdsGuideCsv}
+                  className="min-h-[42px] px-4 py-2 rounded-2xl bg-[#173c34] hover:bg-[#28584c] text-[#25d366] border border-[#25d366]/40 text-xs font-bold inline-flex items-center gap-2 transition-colors"
+                >
+                  <Download className="w-4 h-4" /> Descargar Plantilla Mín/Máx (CSV)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsGuideOpen(false)}
+                  className="min-h-[42px] px-5 py-2 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold transition-colors"
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -211,3 +211,8 @@ assert.ok(rulesText.includes('listVal.size() <= 50'), 'Email whitelist must supp
 assert.ok(rulesText.includes('match /digital_menu_orders/{orderId}'), 'Rules must harden /digital_menu_orders/{orderId}');
 assert.ok(rulesText.includes("data.source == 'menu_digital'"), 'Digital menu order rules must enforce source == menu_digital');
 assert.ok(rulesText.includes("incoming().status == 'pending_pos'"), 'Digital menu orders created publicly must start in pending_pos');
+assert.ok(rulesText.includes("'maxStock'"), 'Inventory rules must validate optional maxStock threshold');
+assert.ok(
+  rulesText.includes("!('ownerUid' in existing()) && isAdmin()"),
+  'Inventory update rules must allow admins to repair legacy docs missing ownerUid'
+);

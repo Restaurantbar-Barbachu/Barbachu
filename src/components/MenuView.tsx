@@ -18,6 +18,7 @@ import {
 import { notifyServiceWorkerMenuOrder } from '../lib/pushNotifications';
 import { formatMoney } from '../storage';
 import { PWAInstallButton } from './PwaControls';
+import { SwipeToDeleteRow } from './SwipeToDeleteRow';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   buildSyncedMenuSections,
@@ -203,6 +204,10 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         .map((e) => (e.item.id === itemId ? { ...e, qty: e.qty + delta } : e))
         .filter((e) => e.qty > 0)
     );
+  };
+
+  const handleRemoveCartEntry = (itemId: string) => {
+    setCartEntries((prev) => prev.filter((e) => e.item.id !== itemId));
   };
 
   const handleSubmitDigitalOrder = async (e: React.FormEvent) => {
@@ -794,46 +799,52 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                     </div>
                   ) : (
                     <form onSubmit={(e) => void handleSubmitDigitalOrder(e)} className="space-y-4">
+                      <p className="sm:hidden text-[11px] text-[rgba(240,230,211,0.62)]">
+                        Desliza un artículo a la izquierda para eliminarlo rápidamente.
+                      </p>
                       <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                         {cartEntries.map((entry) => (
-                          <div
+                          <SwipeToDeleteRow
                             key={entry.item.id}
-                            className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-3 text-xs"
+                            itemName={entry.item.name}
+                            onDelete={() => handleRemoveCartEntry(entry.item.id)}
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="font-semibold text-white truncate">
-                                {entry.item.name}
+                            <div className="p-3 rounded-2xl bg-[#18191d] border border-white/10 flex items-center justify-between gap-3 text-xs">
+                              <div className="min-w-0 flex-1">
+                                <div className="font-semibold text-white truncate">
+                                  {entry.item.name}
+                                </div>
+                                <div className="text-[#e8d090] font-mono tabular-nums">
+                                  {formatMoney(entry.priceCents * entry.qty)}
+                                </div>
                               </div>
-                              <div className="text-[#e8d090] font-mono tabular-nums">
-                                {formatMoney(entry.priceCents * entry.qty)}
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateCartEntryQty(entry.item.id, -1)}
+                                  aria-label={`Quitar uno de ${entry.item.name}`}
+                                  className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white"
+                                >
+                                  {entry.qty === 1 ? (
+                                    <Trash2 className="w-3.5 h-3.5 text-[#e05252]" />
+                                  ) : (
+                                    <Minus className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                                <span className="w-6 text-center font-mono font-bold text-white tabular-nums">
+                                  {entry.qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateCartEntryQty(entry.item.id, 1)}
+                                  aria-label={`Agregar uno más de ${entry.item.name}`}
+                                  className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
                               </div>
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateCartEntryQty(entry.item.id, -1)}
-                                aria-label={`Quitar uno de ${entry.item.name}`}
-                                className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white"
-                              >
-                                {entry.qty === 1 ? (
-                                  <Trash2 className="w-3.5 h-3.5 text-[#e05252]" />
-                                ) : (
-                                  <Minus className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                              <span className="w-6 text-center font-mono font-bold text-white tabular-nums">
-                                {entry.qty}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateCartEntryQty(entry.item.id, 1)}
-                                aria-label={`Agregar uno más de ${entry.item.name}`}
-                                className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
+                          </SwipeToDeleteRow>
                         ))}
                       </div>
 

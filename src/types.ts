@@ -105,6 +105,7 @@ export interface InventoryItem {
   costo: number;
   stock: number;
   minStock: number;
+  maxStock?: number;
 }
 
 export interface InventoryMovement {

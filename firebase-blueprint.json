@@ -393,6 +393,9 @@
         "minStock": {
           "type": "number"
         },
+        "maxStock": {
+          "type": "number"
+        },
         "ownerUid": {
           "type": "string",
           "maxLength": 128,

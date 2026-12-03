@@ -6,9 +6,11 @@ import {
   buildInventoryLevels,
   buildSalesPerformanceMetrics,
   buildSalesTrend,
+  buildStockThresholdMonitor,
   classifyInventoryHealth,
   toLocalDateKey,
 } from './dashboardMetrics';
+import { computeSuggestedReorderQty, suggestStockThresholds } from '../data/stockThresholdsGuide';
 import type { InventoryItem, Sale, SoftProduct } from '../types';
 
 function makeSale(id: string, paidAt: string, totalCents: number): Sale {
@@ -199,4 +201,34 @@ test('buildDailySalesSummary computes today revenue, tickets, average ticket, an
   assert.equal(tieSummary.topProductName, 'BONELES BARBACHU');
   assert.equal(tieSummary.topProductUnits, 1);
 });
+
+test('buildStockThresholdMonitor detects items below minStock, at minStock, near minStock, and over maxStock', () => {
+  const inventory: Record<number, InventoryItem> = {
+    10: { clave: 10, descripcion: 'Alitas Frescas', categoria: 'Carnes', unidad: 'Kg', costo: 90, stock: 3, minStock: 10, maxStock: 30 },
+    11: { clave: 11, descripcion: 'Limón Verde', categoria: 'Verduras', unidad: 'Kg', costo: 30, stock: 5, minStock: 5, maxStock: 15 },
+    12: { clave: 12, descripcion: 'Cerveza Media', categoria: 'Cerveza', unidad: 'Botella', costo: 20, stock: 12, minStock: 10, maxStock: 48 },
+    13: { clave: 13, descripcion: 'Tequila Reposado', categoria: 'Destilados', unidad: 'Botella', costo: 350, stock: 10, minStock: 3, maxStock: 8 },
+    14: { clave: 14, descripcion: 'Insumo Sin Umbral', categoria: 'General', unidad: 'Pza', costo: 10, stock: 0, minStock: 0 },
+  };
+
+  const report = buildStockThresholdMonitor(inventory);
+  assert.equal(report.monitoredCount, 4);
+  assert.equal(report.hasLowStockWarning, true);
+  assert.equal(report.belowMinItems.length, 1);
+  assert.equal(report.belowMinItems[0].clave, 10);
+  assert.equal(report.belowMinItems[0].deficitToMin, 7);
+  assert.equal(report.belowMinItems[0].suggestedReorder, 27);
+  assert.equal(report.atMinItems.length, 1);
+  assert.equal(report.atMinItems[0].clave, 11);
+  assert.equal(report.nearMinItems.length, 1);
+  assert.equal(report.nearMinItems[0].clave, 12);
+  assert.equal(report.overMaxItems.length, 1);
+  assert.equal(report.overMaxItems[0].clave, 13);
+  assert.equal(report.warningItems.length, 2);
+
+  const beerSuggestion = suggestStockThresholds('Cerveza y Refrescos');
+  assert.ok(beerSuggestion.maxStock > beerSuggestion.minStock);
+  assert.equal(computeSuggestedReorderQty(inventory[10]), 27);
+});
+
 

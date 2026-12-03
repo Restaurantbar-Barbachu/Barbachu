@@ -51,8 +51,30 @@ async function registerServiceWorker() {
   }
 }
 
+async function cleanupDevServiceWorkers() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((reg) => reg.unregister()));
+    if ('caches' in window) {
+      const keys = await window.caches.keys();
+      await Promise.all(
+        keys
+          .filter((key) => key.includes('workbox') || key.includes('precache') || key.includes('vite-pwa'))
+          .map((key) => window.caches.delete(key))
+      );
+    }
+  } catch {
+    // Ignore SW cleanup failures in restricted contexts
+  }
+}
+
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
+    if (import.meta.env.DEV) {
+      void cleanupDevServiceWorkers();
+      return;
+    }
     void registerServiceWorker();
   });
 }

@@ -17,6 +17,20 @@ test('isDynamicImportError detects Safari, Chrome, Firefox, and Webpack chunk er
     isDynamicImportError(new Error('error loading dynamically imported module')),
     true
   );
+  assert.equal(
+    isDynamicImportError(
+      new TypeError(
+        "'text/html' is not a valid JavaScript MIME type for module script 'https://example.com/src/components/AdminDashboard.tsx'."
+      )
+    ),
+    true
+  );
+  assert.equal(
+    isDynamicImportError(
+      new TypeError('Loading module from "https://example.com/assets/AdminDashboard.js" was blocked because of a disallowed MIME type ("text/html").')
+    ),
+    true
+  );
   const chunkErr = new Error('Loading chunk 12 failed.');
   chunkErr.name = 'ChunkLoadError';
   assert.equal(isDynamicImportError(chunkErr), true);

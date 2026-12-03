@@ -269,7 +269,7 @@ service cloud.firestore {
 
     function isValidInventoryItem(data) {
       return data.keys().hasAll(['clave', 'descripcion', 'unidad', 'categoria', 'costo', 'stock', 'minStock', 'ownerUid', 'authorizedEmails', 'updatedAt']) &&
-        data.keys().hasOnly(['clave', 'descripcion', 'unidad', 'categoria', 'costo', 'stock', 'minStock', 'ownerUid', 'authorizedEmails', 'updatedAt']) &&
+        data.keys().hasOnly(['clave', 'descripcion', 'unidad', 'categoria', 'costo', 'stock', 'minStock', 'maxStock', 'ownerUid', 'authorizedEmails', 'updatedAt']) &&
         data.clave is int &&
         data.descripcion is string && data.descripcion.size() >= 1 && data.descripcion.size() <= 140 &&
         data.unidad is string && data.unidad.size() <= 20 &&
@@ -277,6 +277,7 @@ service cloud.firestore {
         data.costo is number && data.costo >= 0 &&
         data.stock is number && data.stock >= 0 &&
         data.minStock is number && data.minStock >= 0 &&
+        (!('maxStock' in data) || (data.maxStock is number && data.maxStock >= 0)) &&
         data.ownerUid is string && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
         isValidEmailList(data.authorizedEmails) &&
         data.updatedAt is timestamp;
@@ -550,12 +551,15 @@ service cloud.firestore {
       allow update: if isValidId(itemId) &&
         isVerified() &&
         isValidInventoryItem(incoming()) &&
-        incoming().ownerUid == existing().ownerUid &&
+        (
+          (!('ownerUid' in existing()) && isAdmin() && incoming().ownerUid == request.auth.uid) ||
+          ('ownerUid' in existing() && incoming().ownerUid == existing().ownerUid)
+        ) &&
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
           (isWorkspaceMember() &&
-           incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'minStock', 'updatedAt']))
+           incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'minStock', 'maxStock', 'updatedAt']))
         );
       allow delete: if isValidId(itemId) && isAdmin();
     }

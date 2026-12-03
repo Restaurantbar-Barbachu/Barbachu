@@ -41,6 +41,10 @@ export function isDynamicImportError(error: unknown): boolean {
     text.includes('importing a module script failed') ||
     text.includes('failed to fetch dynamically imported module') ||
     text.includes('error loading dynamically imported module') ||
+    text.includes('is not a valid javascript mime type') ||
+    text.includes('disallowed mime type') ||
+    (text.includes('mime type') && text.includes('module script')) ||
+    text.includes('expected a javascript') ||
     text.includes('loading chunk') ||
     text.includes('chunkloaderror') ||
     text.includes('unable to preload css')

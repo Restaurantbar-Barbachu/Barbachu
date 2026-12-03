@@ -97,7 +97,7 @@ define(['./workbox-25613826'], (function (workbox) { 'use strict';
     "revision": "f55a7f118eab69c0c920a6bdb2bb52c6"
   }, {
     "url": "index.html",
-    "revision": "f2268939479b68cc32ba7a607046b336"
+    "revision": "7c6c3db2201bed187415b8359bf0e4a0"
   }, {
     "url": "icon.svg",
     "revision": "69c35446e8b30da1168aa8b101f12672"
@@ -108,43 +108,58 @@ define(['./workbox-25613826'], (function (workbox) { 'use strict';
     "url": "apple-touch-icon.png",
     "revision": "b188e12ba0c39f56c36d46281fb552b0"
   }, {
-    "url": "assets/web-Du9MuwBA.js",
+    "url": "assets/web-aZ3B-1G9.js",
     "revision": null
   }, {
-    "url": "assets/web-BycwYmsP.js",
+    "url": "assets/web-CvU0PV2T.js",
     "revision": null
   }, {
-    "url": "assets/index-DO8rye2G.css",
+    "url": "assets/trending-up-DkTJoYvj.js",
     "revision": null
   }, {
-    "url": "assets/index-CrsxNaSG.js",
+    "url": "assets/react-vendor-Dy49VTcc.js",
     "revision": null
   }, {
-    "url": "assets/arrow-right-Bp9JyOya.js",
+    "url": "assets/motion-B2rdnMq2.js",
     "revision": null
   }, {
-    "url": "assets/SalesDashboard-CPu9iNl8.js",
+    "url": "assets/index-DvczI3_E.js",
     "revision": null
   }, {
-    "url": "assets/PosView-BgZzVIAu.js",
+    "url": "assets/index-CKdzoz9U.css",
     "revision": null
   }, {
-    "url": "assets/PosDashboardPanel-D8HcKyQb.js",
+    "url": "assets/firebase-B7eKYT-V.js",
     "revision": null
   }, {
-    "url": "assets/PosAnalyticsDashboard-D5S8vP12.js",
+    "url": "assets/charts-BAgWcAKv.js",
     "revision": null
   }, {
-    "url": "assets/OrderHistoryView-DudZND-u.js",
+    "url": "assets/capacitor-CHBTDJI_.js",
     "revision": null
   }, {
-    "url": "assets/InventoryManagementView-esY8Up2k.js",
+    "url": "assets/arrow-right-CAzniKvZ.js",
     "revision": null
   }, {
-    "url": "assets/AreaChart-CHHuerBF.js",
+    "url": "assets/SalesDashboard-BilvjuUE.js",
     "revision": null
   }, {
-    "url": "assets/AdminDashboard-oe_r46ZO.js",
+    "url": "assets/PosView-aEEq6aBW.js",
+    "revision": null
+  }, {
+    "url": "assets/PosDashboardPanel-CbjKLoKF.js",
+    "revision": null
+  }, {
+    "url": "assets/PosAnalyticsDashboard-mQRp89LN.js",
+    "revision": null
+  }, {
+    "url": "assets/OrderHistoryView-Ag43vK0U.js",
+    "revision": null
+  }, {
+    "url": "assets/InventoryManagementView-BxweGAZi.js",
+    "revision": null
+  }, {
+    "url": "assets/AdminDashboard-DHbvioPC.js",
     "revision": null
   }, {
     "url": "assets/aistudio/plugin_4c338db8.json",
@@ -194,7 +209,7 @@ define(['./workbox-25613826'], (function (workbox) { 'use strict';
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
-    denylist: [/^\/api\//, /^\/node_modules\//, /\/@vite/, /\/src\//, /\.[a-zA-Z0-9]+(\?.*)?$/]
+    denylist: [/^\/api\//, /^\/node_modules\//, /\/@vite/, /\/@fs\//, /\/@id\//, /\/src\//, /\.[a-zA-Z0-9]+(\?.*)?$/]
   }));
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-stylesheets",

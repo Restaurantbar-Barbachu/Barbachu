@@ -72,6 +72,10 @@ import {
   selectActiveOrLatestShift,
   type ScopedQuerySpec,
 } from '../utils/firestoreQueries';
+import {
+  buildFullInventoryDocPayload,
+  needsInventorySchemaRepair,
+} from '../utils/inventoryFirestore';
 
 export interface PaginatedResult<T> {
   items: T[];
@@ -928,6 +932,9 @@ export function subscribePosWorkspace(
             costo: Number(x.costo) || 0,
             stock: Number(x.stock) || 0,
             minStock: Number(x.minStock) || 0,
+            ...(x.maxStock !== undefined && Number.isFinite(Number(x.maxStock)) && Number(x.maxStock) >= 0
+              ? { maxStock: Number(x.maxStock) }
+              : {}),
           };
         }
         callbacks.onInventory(map);
@@ -955,6 +962,9 @@ export function subscribePosWorkspace(
             costo: Number(x.costo) || 0,
             stock: Number(x.stock) || 0,
             minStock: Number(x.minStock) || 0,
+            ...(x.maxStock !== undefined && Number.isFinite(Number(x.maxStock)) && Number(x.maxStock) >= 0
+              ? { maxStock: Number(x.maxStock) }
+              : {}),
           };
         }
         callbacks.onInventory(map);
@@ -1388,6 +1398,9 @@ export async function fsFetchInventoryPage(
         costo: Number(x.costo) || 0,
         stock: Number(x.stock) || 0,
         minStock: Number(x.minStock) || 0,
+        ...(x.maxStock !== undefined && Number.isFinite(Number(x.maxStock)) && Number(x.maxStock) >= 0
+          ? { maxStock: Number(x.maxStock) }
+          : {}),
       };
     });
     const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
@@ -2082,6 +2095,9 @@ export async function fsCreateInventoryItem(
         costo: Math.max(0, Number(item.costo) || 0),
         stock: Math.max(0, Number(item.stock) || 0),
         minStock: Math.max(0, Number(item.minStock) || 0),
+        ...(item.maxStock !== undefined && Number.isFinite(Number(item.maxStock)) && Number(item.maxStock) >= 0
+          ? { maxStock: Math.max(0, Number(item.maxStock)) }
+          : {}),
         ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
         authorizedEmails: ensureEmailList(authorizedEmails),
         updatedAt: serverTimestamp(),
@@ -2111,14 +2127,32 @@ export async function fsUpdateInventoryItemMetadata(
       if (!snap.exists()) {
         throw new Error(`ITEM_NOT_FOUND:El insumo #${item.clave} ya no existe en inventario.`);
       }
-      tx.update(itemRef, {
-        descripcion: boundStr(item.descripcion, 140, 'Insumo'),
-        unidad: boundStr(item.unidad, 20, 'PZA'),
-        categoria: boundStr(item.categoria, 80, 'GENERAL'),
-        costo: Math.max(0, Number(item.costo) || 0),
-        minStock: Math.max(0, Number(item.minStock) || 0),
-        updatedAt: serverTimestamp(),
-      });
+      const snapData = snap.data() as Record<string, unknown>;
+      if (needsInventorySchemaRepair(snapData)) {
+        tx.set(
+          itemRef,
+          buildFullInventoryDocPayload({
+            item,
+            existingData: snapData,
+            fallbackOwnerUid: sanitizeFirestoreId(user.uid, 'usr'),
+            authorizedEmails: ensureEmailList(authorizedEmails),
+            updatedAtValue: serverTimestamp(),
+            includeMetadataFromItem: true,
+          })
+        );
+      } else {
+        tx.update(itemRef, {
+          descripcion: boundStr(item.descripcion, 140, 'Insumo'),
+          unidad: boundStr(item.unidad, 20, 'PZA'),
+          categoria: boundStr(item.categoria, 80, 'GENERAL'),
+          costo: Math.max(0, Number(item.costo) || 0),
+          minStock: Math.max(0, Number(item.minStock) || 0),
+          ...(item.maxStock !== undefined && Number.isFinite(Number(item.maxStock)) && Number(item.maxStock) >= 0
+            ? { maxStock: Math.max(0, Number(item.maxStock)) }
+            : {}),
+          updatedAt: serverTimestamp(),
+        });
+      }
       tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
     });
   } catch (error) {
@@ -2177,18 +2211,37 @@ export async function fsSaveInventoryMovement(
       if (!snap.exists()) {
         throw new Error(`ITEM_NOT_FOUND:El insumo #${item.clave} ya no existe en inventario.`);
       }
-      const liveStock = Math.max(0, Number(snap.data().stock) || 0);
+      const snapData = snap.data() as Record<string, unknown>;
+      const liveStock = Math.max(0, Number(snapData.stock) || 0);
       const nextStock = movement ? computeNextStock(liveStock) : Math.max(0, Number(item.stock) || liveStock);
 
-      const updatePayload: Record<string, unknown> = {
-        stock: nextStock,
-        minStock: Math.max(0, Number(item.minStock) || 0),
-        updatedAt: serverTimestamp(),
-      };
-      if (options?.updateCost) {
-        updatePayload.costo = Math.max(0, Number(item.costo) || 0);
+      if (needsInventorySchemaRepair(snapData)) {
+        tx.set(
+          itemRef,
+          buildFullInventoryDocPayload({
+            item,
+            existingData: snapData,
+            fallbackOwnerUid: sanitizeFirestoreId(user.uid, 'usr'),
+            authorizedEmails: ensureEmailList(authorizedEmails),
+            updatedAtValue: serverTimestamp(),
+            overrideStock: nextStock,
+            overrideCost: options?.updateCost ? Math.max(0, Number(item.costo) || 0) : undefined,
+          })
+        );
+      } else {
+        const updatePayload: Record<string, unknown> = {
+          stock: nextStock,
+          minStock: Math.max(0, Number(item.minStock) || 0),
+          ...(item.maxStock !== undefined && Number.isFinite(Number(item.maxStock)) && Number(item.maxStock) >= 0
+            ? { maxStock: Math.max(0, Number(item.maxStock)) }
+            : {}),
+          updatedAt: serverTimestamp(),
+        };
+        if (options?.updateCost) {
+          updatePayload.costo = Math.max(0, Number(item.costo) || 0);
+        }
+        tx.update(itemRef, updatePayload);
       }
-      tx.update(itemRef, updatePayload);
 
       if (movement) {
         const movId = sanitizeFirestoreId(movement.id, 'mov');
@@ -2198,8 +2251,8 @@ export async function fsSaveInventoryMovement(
           clave: Math.round(Number(movement.clave) || 0),
           descripcion: boundStr(movement.descripcion, 140),
           type: movement.type,
-          qty: Number(movement.qty) || 0,
-          costUnit: Number(movement.costUnit) || 0,
+          qty: Math.max(0, Number(movement.qty) || 0),
+          costUnit: Math.max(0, Number(movement.costUnit) || 0),
           reason: boundStr(movement.reason, 200),
           user: boundStr(movement.user, 80),
           ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
@@ -2221,6 +2274,9 @@ export async function fsSaveInventoryMovement(
         const updatePayload: Record<string, unknown> = {
           stock: Math.max(0, Number(item.stock) || 0),
           minStock: Math.max(0, Number(item.minStock) || 0),
+          ...(item.maxStock !== undefined && Number.isFinite(Number(item.maxStock)) && Number(item.maxStock) >= 0
+            ? { maxStock: Math.max(0, Number(item.maxStock)) }
+            : {}),
           updatedAt: serverTimestamp(),
         };
         if (options?.updateCost) {
@@ -2235,8 +2291,8 @@ export async function fsSaveInventoryMovement(
             clave: Math.round(Number(movement.clave) || 0),
             descripcion: boundStr(movement.descripcion, 140),
             type: movement.type,
-            qty: Number(movement.qty) || 0,
-            costUnit: Number(movement.costUnit) || 0,
+            qty: Math.max(0, Number(movement.qty) || 0),
+            costUnit: Math.max(0, Number(movement.costUnit) || 0),
             reason: boundStr(movement.reason, 200),
             user: boundStr(movement.user, 80),
             ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
@@ -2293,6 +2349,9 @@ export async function fsBatchMergeInventoryItems(
             costo: Math.max(0, Number(item.costo) || 0),
             stock: Math.max(0, Number(item.stock) || 0),
             minStock: Math.max(0, Number(item.minStock) || 0),
+            ...(item.maxStock !== undefined && Number.isFinite(Number(item.maxStock)) && Number(item.maxStock) >= 0
+              ? { maxStock: Math.max(0, Number(item.maxStock)) }
+              : {}),
             ownerUid,
             authorizedEmails: emails,
             updatedAt: serverTimestamp(),

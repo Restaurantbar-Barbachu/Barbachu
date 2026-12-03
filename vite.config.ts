@@ -47,7 +47,7 @@ function whatsappProxyPlugin(): Plugin {
     middlewares: {
       use: (
         fn: (
-          req: { method?: string; url?: string },
+          req: { method?: string; url?: string; originalUrl?: string },
           res: {
             statusCode: number;
             setHeader: (name: string, value: string) => void;
@@ -66,6 +66,30 @@ function whatsappProxyPlugin(): Plugin {
       next();
     });
     server.middlewares.use(handlePedir);
+
+    // Post-middleware: never let Vite SPA htmlFallbackMiddleware serve index.html for module scripts or asset files
+    return () => {
+      server.middlewares.use((req, res, next) => {
+        const origPath = (req.originalUrl || req.url || '').split('?')[0];
+        const currentPath = (req.url || '').split('?')[0];
+        const isModuleOrAssetRequest =
+          origPath.startsWith('/src/') ||
+          origPath.startsWith('/node_modules/') ||
+          origPath.startsWith('/@vite') ||
+          origPath.startsWith('/@fs/') ||
+          origPath.startsWith('/@id/') ||
+          origPath.startsWith('/assets/') ||
+          /\.(?:tsx?|jsx?|mjs|cjs|css|map|json|wasm)$/i.test(origPath);
+
+        if (isModuleOrAssetRequest && currentPath === '/index.html' && origPath !== '/index.html') {
+          res.statusCode = 404;
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          return res.end(`Module or asset not found: ${origPath}`);
+        }
+        next();
+      });
+    };
   };
 
   return {
@@ -104,6 +128,8 @@ export default defineConfig({
           /^\/api\//,
           /^\/node_modules\//,
           /\/@vite/,
+          /\/@fs\//,
+          /\/@id\//,
           /\/src\//,
           /\.[a-zA-Z0-9]+(\?.*)?$/,
         ],
@@ -133,13 +159,29 @@ export default defineConfig({
         ],
       },
       devOptions: {
-        enabled: true,
-        type: 'classic',
+        enabled: false,
       },
     }),
   ],
+  build: {
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          motion: ['framer-motion'],
+          charts: ['recharts'],
+          capacitor: ['@capacitor/core', '@capacitor/app', '@capacitor/splash-screen', '@capacitor/status-bar'],
+        },
+      },
+    },
+  },
   server: {
     host: '0.0.0.0',
     port: 3000,
+    watch: {
+      ignored: ['**/android/**', '**/dist/**', '**/dev-dist/**'],
+    },
   },
 });

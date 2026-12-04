@@ -29,8 +29,21 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   handleFirestoreError,
   OperationType,
+  recoverFromFirestoreInternalError,
 } from './firebase';
 import { isTransientNetworkError } from './offlineOrderQueue';
+import {
+  extractErrorMessage,
+  isFirestoreInternalAssertionError,
+  isFirestorePermissionError,
+} from '../utils/firestoreRecovery';
+import {
+  beginPendingUpload,
+  markSnapshotsInSync,
+  resetListenerSyncMeta,
+  setListenerSyncWarning,
+  updateListenerSyncMeta,
+} from './pendingUploads';
 import type {
   AuditLogEntry,
   CashShift,
@@ -77,10 +90,14 @@ import {
   needsInventorySchemaRepair,
 } from '../utils/inventoryFirestore';
 import {
-  isLegacyPermissionsWithoutPosAccess,
-  normalizePermissionsMatrix,
+  buildRepairedPermissionsMatrix,
+  needsFirestorePermissionsRepair,
   verifyRoleHasPosAccess,
 } from '../utils/posAccessControl';
+import {
+  assertPosPrimaryWriteAllowed,
+  isPosSecondaryTabWriteLocked,
+} from '../utils/posTabCoordinator';
 
 export interface PaginatedResult<T> {
   items: T[];
@@ -512,6 +529,7 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
         const cfgData = configSnap.data();
         return {
           alreadyExists: true,
+          cfgData,
           ownerUid: typeof cfgData.ownerUid === 'string' && cfgData.ownerUid ? cfgData.ownerUid : user.uid,
           authorizedEmails: Array.isArray(cfgData.authorizedEmails) ? (cfgData.authorizedEmails as string[]) : [],
           permissions: cfgData.permissions,
@@ -520,6 +538,7 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
       if (!isAdmin) {
         return {
           alreadyExists: false,
+          cfgData: undefined as DocumentData | undefined,
           ownerUid: user.uid,
           denied: true,
           authorizedEmails: [] as string[],
@@ -546,6 +565,7 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
       });
       return {
         alreadyExists: false,
+        cfgData: undefined as DocumentData | undefined,
         ownerUid: user.uid,
         denied: false,
         authorizedEmails: emails,
@@ -556,16 +576,54 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
     workspaceOwnerUid = configResult.ownerUid;
     if (configResult.alreadyExists) {
       let effectivePermissions = configResult.permissions;
-      if ((isAdmin || isBootstrapAdmin) && isLegacyPermissionsWithoutPosAccess(effectivePermissions)) {
-        const migratedPermissions = normalizePermissionsMatrix(effectivePermissions, DEFAULT_PERMISSIONS);
+      if ((isAdmin || isBootstrapAdmin) && needsFirestorePermissionsRepair(effectivePermissions)) {
+        const migratedPermissions = buildRepairedPermissionsMatrix(effectivePermissions, DEFAULT_PERMISSIONS);
         effectivePermissions = migratedPermissions;
-        void updateDoc(configRef, {
-          permissions: migratedPermissions,
-          updatedAt: serverTimestamp(),
-        }).catch(() => undefined);
+        if (!isPosSecondaryTabWriteLocked()) {
+          const sanitizedDoc = buildSanitizedPosConfigDoc(configResult.cfgData || {}, user.uid, {
+            permissions: migratedPermissions,
+            authorizedEmails: ensureEmailList(configResult.authorizedEmails, email),
+          });
+          try {
+            await setDoc(configRef, sanitizedDoc);
+          } catch {
+            try {
+              await updateDoc(configRef, {
+                permissions: migratedPermissions,
+                updatedAt: serverTimestamp(),
+              });
+            } catch {
+              // Non-fatal; verified admin can still enter and repair when online
+            }
+          }
+        }
       }
 
-      if (isAdmin || isBootstrapAdmin) {
+      if ((isAdmin || isBootstrapAdmin) && !isPosSecondaryTabWriteLocked()) {
+        try {
+          const existingStaff = await getDocs(query(collection(db, 'staff_users'), limit(1)));
+          if (existingStaff.empty) {
+            const adminTemplate = DEFAULT_USERS[0];
+            const uId = sanitizeFirestoreId(adminTemplate.id, 'usr');
+            const initialPinHash = await hashPin('0000');
+            await setDoc(doc(db, 'staff_users', uId), {
+              id: uId,
+              name: boundStr(user.displayName || adminTemplate.name, 80, 'Administrador'),
+              role: adminTemplate.role,
+              avatar: boundStr((user.displayName || adminTemplate.avatar).slice(0, 2).toUpperCase(), 4, 'AD'),
+              pin: '****',
+              pinHash: initialPinHash,
+              mustChangePin: true,
+              area: boundStr(adminTemplate.area, 80, 'Gerencia General'),
+              email: email || BOOTSTRAPPED_ADMIN_EMAIL,
+              ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
+              authorizedEmails: ensureEmailList(configResult.authorizedEmails, email),
+            });
+          }
+        } catch {
+          // Non-fatal; workspace listener / refresh handles recovery when online
+        }
+
         void reconcileMissingAuthorizedEmails(configResult.authorizedEmails, {
           callerUid: user.uid,
           callerEmail: email,
@@ -792,7 +850,22 @@ export function subscribePosWorkspace(
   const reportWarn = (path: string) => (err: unknown) => {
     const errorObj = err instanceof Error ? err : new Error(String(err || 'Error de sincronización'));
     console.warn(`Non-fatal Firestore listener notice [${path}]:`, errorObj.message);
+    setListenerSyncWarning(path, errorObj.message);
     callbacks.onWarning?.(path, errorObj);
+  };
+
+  const trackQuerySnapMeta = (
+    source: string,
+    snap: { metadata: { fromCache: boolean }; docs: Array<{ metadata: { hasPendingWrites: boolean } }> }
+  ) => {
+    let pendingWriteDocCount = 0;
+    for (const d of snap.docs) {
+      if (d.metadata.hasPendingWrites) pendingWriteDocCount += 1;
+    }
+    updateListenerSyncMeta(source, {
+      pendingWriteDocCount,
+      fromCache: snap.metadata.fromCache,
+    });
   };
 
   const unsubs: (() => void)[] = [];
@@ -801,7 +874,12 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       doc(db, 'pos_config', 'main'),
+      { includeMetadataChanges: true },
       (snap) => {
+        updateListenerSyncMeta('pos_config', {
+          pendingWriteDocCount: snap.metadata.hasPendingWrites ? 1 : 0,
+          fromCache: snap.metadata.fromCache,
+        });
         if (!snap.exists()) return;
         const d = snap.data();
         callbacks.onConfig({
@@ -818,7 +896,7 @@ export function subscribePosWorkspace(
           },
           nextOrderNumber: Number(d.nextOrderNumber) || 1,
           nextReceiptNumber: Number(d.nextReceiptNumber) || 1,
-          permissions: normalizePermissionsMatrix(d.permissions, DEFAULT_PERMISSIONS),
+          permissions: buildRepairedPermissionsMatrix(d.permissions, DEFAULT_PERMISSIONS),
           authorizedEmails: Array.isArray(d.authorizedEmails) ? d.authorizedEmails : [BOOTSTRAPPED_ADMIN_EMAIL],
           ownerUid: String(d.ownerUid || user.uid),
         });
@@ -831,7 +909,9 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       query(collection(db, 'products'), orderBy('name', 'asc'), limit(WORKSPACE_PAGE_LIMITS.products)),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('products', snap);
         if (snap.empty) return;
         const items: SoftProduct[] = snap.docs.map(mapProductDoc);
         items.sort((a, b) => a.category.localeCompare(b.category, 'es') || a.name.localeCompare(b.name, 'es'));
@@ -850,7 +930,9 @@ export function subscribePosWorkspace(
     if (disposed || unorderedOrdersUnsub) return;
     unorderedOrdersUnsub = onSnapshot(
       scopedQuery('orders', undefined, WORKSPACE_PAGE_LIMITS.orders),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('orders', snap);
         callbacks.onOrders(filterActiveOrders(snap.docs.map(mapOrderDoc)));
       },
       reportErr(OperationType.LIST, 'orders')
@@ -862,7 +944,9 @@ export function subscribePosWorkspace(
     if (disposed || fallbackOrdersUnsub) return;
     fallbackOrdersUnsub = onSnapshot(
       scopedQuery('orders', 'updatedAt', WORKSPACE_PAGE_LIMITS.orders),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('orders', snap);
         callbacks.onOrders(filterActiveOrders(snap.docs.map(mapOrderDoc)));
       },
       (err) => {
@@ -879,7 +963,9 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       buildFirestoreQueryFromSpec(activeOrdersSpec),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('orders', snap);
         callbacks.onOrders(filterActiveOrders(snap.docs.map(mapOrderDoc)));
       },
       (err) => {
@@ -895,7 +981,11 @@ export function subscribePosWorkspace(
 
   // 4. Sales (paginated recent page with limit + cursor metadata)
   let fallbackSalesUnsub: (() => void) | null = null;
-  const handleSalesSnap = (snap: { docs: QueryDocumentSnapshot<DocumentData>[] }) => {
+  const handleSalesSnap = (snap: {
+    metadata: { fromCache: boolean };
+    docs: QueryDocumentSnapshot<DocumentData>[];
+  }) => {
+    trackQuerySnapMeta('sales', snap);
     const sales = snap.docs.map(mapSaleDoc);
     const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
     const hasMore = snap.docs.length >= WORKSPACE_PAGE_LIMITS.sales;
@@ -905,11 +995,13 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       scopedQuery('sales', 'paidAt', WORKSPACE_PAGE_LIMITS.sales),
+      { includeMetadataChanges: true },
       handleSalesSnap,
       (err) => {
         if (isMissingIndexError(err) && !disposed && !fallbackSalesUnsub) {
           fallbackSalesUnsub = onSnapshot(
             scopedQuery('sales', undefined, WORKSPACE_PAGE_LIMITS.sales),
+            { includeMetadataChanges: true },
             handleSalesSnap,
             reportWarn('sales')
           );
@@ -930,7 +1022,9 @@ export function subscribePosWorkspace(
     if (disposed || unorderedShiftUnsub) return;
     unorderedShiftUnsub = onSnapshot(
       scopedQuery('shifts', undefined, 10),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('shifts', snap);
         if (snap.empty) return;
         const latest = selectActiveOrLatestShift(snap.docs.map(mapShiftDoc));
         if (latest) callbacks.onShift(latest);
@@ -944,7 +1038,9 @@ export function subscribePosWorkspace(
     if (disposed || fallbackShiftUnsub) return;
     fallbackShiftUnsub = onSnapshot(
       scopedQuery('shifts', 'openedAt', 5),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('shifts', snap);
         if (snap.empty) return;
         const latest = selectActiveOrLatestShift(snap.docs.map(mapShiftDoc));
         if (latest) callbacks.onShift(latest);
@@ -963,7 +1059,9 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       buildFirestoreQueryFromSpec(openShiftSpec),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('shifts', snap);
         if (!snap.empty) {
           const active = selectActiveOrLatestShift(snap.docs.map(mapShiftDoc));
           if (active) callbacks.onShift(active);
@@ -996,7 +1094,9 @@ export function subscribePosWorkspace(
     if (disposed || fallbackInvUnsub) return;
     fallbackInvUnsub = onSnapshot(
       scopedQuery('inventory', undefined, WORKSPACE_PAGE_LIMITS.inventory),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('inventory', snap);
         if (snap.empty) return;
         const map: Record<number, InventoryItem> = {};
         for (const d of snap.docs) {
@@ -1026,7 +1126,9 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       scopedQuery('inventory', 'clave', WORKSPACE_PAGE_LIMITS.inventory, 'asc'),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('inventory', snap);
         if (snap.empty) return;
         const map: Record<number, InventoryItem> = {};
         for (const d of snap.docs) {
@@ -1061,7 +1163,11 @@ export function subscribePosWorkspace(
 
   // 7. Inventory Movements (bounded limit)
   let fallbackMovUnsub: (() => void) | null = null;
-  const handleMovementsSnap = (snap: { docs: QueryDocumentSnapshot<DocumentData>[] }) => {
+  const handleMovementsSnap = (snap: {
+    metadata: { fromCache: boolean };
+    docs: QueryDocumentSnapshot<DocumentData>[];
+  }) => {
+    trackQuerySnapMeta('inventory_movements', snap);
     const list = snap.docs.map(mapMovementDoc);
     list.sort((a, b) => a.at.localeCompare(b.at));
     callbacks.onMovements(list);
@@ -1069,11 +1175,13 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       scopedQuery('inventory_movements', 'at', WORKSPACE_PAGE_LIMITS.inventoryMovements),
+      { includeMetadataChanges: true },
       handleMovementsSnap,
       (err) => {
         if (isMissingIndexError(err) && !disposed && !fallbackMovUnsub) {
           fallbackMovUnsub = onSnapshot(
             scopedQuery('inventory_movements', undefined, WORKSPACE_PAGE_LIMITS.inventoryMovements),
+            { includeMetadataChanges: true },
             handleMovementsSnap,
             reportWarn('inventory_movements')
           );
@@ -1089,7 +1197,9 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       scopedQuery('staff_users', undefined, WORKSPACE_PAGE_LIMITS.staffUsers),
+      { includeMetadataChanges: true },
       (snap) => {
+        trackQuerySnapMeta('staff_users', snap);
         if (snap.empty) return;
         const users: PosUser[] = snap.docs.map((d) => {
           const x = d.data();
@@ -1115,7 +1225,11 @@ export function subscribePosWorkspace(
 
   // 9. Staff Clock (bounded limit)
   let fallbackClockUnsub: (() => void) | null = null;
-  const handleClockSnap = (snap: { docs: QueryDocumentSnapshot<DocumentData>[] }) => {
+  const handleClockSnap = (snap: {
+    metadata: { fromCache: boolean };
+    docs: QueryDocumentSnapshot<DocumentData>[];
+  }) => {
+    trackQuerySnapMeta('staff_clock', snap);
     const list: TimeClockRecord[] = snap.docs.map((d) => {
       const x = d.data();
       return {
@@ -1134,11 +1248,13 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       scopedQuery('staff_clock', 'clockIn', WORKSPACE_PAGE_LIMITS.staffClock),
+      { includeMetadataChanges: true },
       handleClockSnap,
       (err) => {
         if (isMissingIndexError(err) && !disposed && !fallbackClockUnsub) {
           fallbackClockUnsub = onSnapshot(
             scopedQuery('staff_clock', undefined, WORKSPACE_PAGE_LIMITS.staffClock),
+            { includeMetadataChanges: true },
             handleClockSnap,
             reportWarn('staff_clock')
           );
@@ -1152,7 +1268,11 @@ export function subscribePosWorkspace(
 
   // 10. Audit Logs (bounded limit)
   let fallbackAuditUnsub: (() => void) | null = null;
-  const handleAuditSnap = (snap: { docs: QueryDocumentSnapshot<DocumentData>[] }) => {
+  const handleAuditSnap = (snap: {
+    metadata: { fromCache: boolean };
+    docs: QueryDocumentSnapshot<DocumentData>[];
+  }) => {
+    trackQuerySnapMeta('audit_logs', snap);
     const list = snap.docs.map(mapAuditDoc);
     list.sort((a, b) => a.at.localeCompare(b.at));
     callbacks.onAudit(list);
@@ -1160,11 +1280,13 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       scopedQuery('audit_logs', 'at', WORKSPACE_PAGE_LIMITS.auditLogs),
+      { includeMetadataChanges: true },
       handleAuditSnap,
       (err) => {
         if (isMissingIndexError(err) && !disposed && !fallbackAuditUnsub) {
           fallbackAuditUnsub = onSnapshot(
             scopedQuery('audit_logs', undefined, WORKSPACE_PAGE_LIMITS.auditLogs),
+            { includeMetadataChanges: true },
             handleAuditSnap,
             reportWarn('audit_logs')
           );
@@ -1179,6 +1301,7 @@ export function subscribePosWorkspace(
   return () => {
     disposed = true;
     for (const unsub of unsubs) unsub();
+    resetListenerSyncMeta();
   };
 }
 
@@ -1501,11 +1624,13 @@ export async function fsSaveProduct(
   authorizedEmails: string[],
   workspaceOwnerUid: string
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Guardar producto ${prod.name}`);
   const prodId = sanitizeFirestoreId(prod.key, 'prod').slice(0, 64);
   const path = `products/${prodId}`;
   const prodRef = doc(db, 'products', prodId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload(`Guardar producto ${prod.name}`);
   try {
     await runTransaction(db, async (tx) => {
       const existingSnap = await tx.get(prodRef);
@@ -1518,6 +1643,8 @@ export async function fsSaveProduct(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -1528,8 +1655,10 @@ export async function fsBatchUpdateProducts(
   authorizedEmails: string[],
   workspaceOwnerUid: string
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed('Actualizar lote de productos');
   const path = 'products';
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const finishUpload = beginPendingUpload(`Actualizar lote de ${products.length} productos`);
   try {
     if (products.length <= 200) {
       await runTransaction(db, async (tx) => {
@@ -1563,6 +1692,8 @@ export async function fsBatchUpdateProducts(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -1572,11 +1703,13 @@ export async function fsDeleteProduct(
   auditEntry: AuditLogEntry,
   authorizedEmails: string[]
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Eliminar producto ${prodKey}`);
   const prodId = sanitizeFirestoreId(prodKey, 'prod');
   const path = `products/${prodId}`;
   const prodRef = doc(db, 'products', prodId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload(`Eliminar producto ${prodId}`);
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(prodRef);
@@ -1587,6 +1720,8 @@ export async function fsDeleteProduct(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -1601,6 +1736,7 @@ export async function fsSaveOrder(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<number> {
+  assertPosPrimaryWriteAllowed(`Guardar comanda #${order.number}`);
   if (!isNew) {
     await fsUpdateOrder(order, user, authorizedEmails, auditEntry);
     return order.number;
@@ -1611,6 +1747,7 @@ export async function fsSaveOrder(
   const cfgRef = doc(db, 'pos_config', 'main');
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload(`Guardar comanda #${order.number}`);
   try {
     const assignedNumber = await runTransaction(db, async (tx) => {
       const [ordSnap, cfgSnap] = await Promise.all([tx.get(ordRef), tx.get(cfgRef)]);
@@ -1664,6 +1801,8 @@ export async function fsSaveOrder(
     }
     handleFirestoreError(error, OperationType.CREATE, path);
     return order.number;
+  } finally {
+    finishUpload();
   }
 }
 
@@ -1673,6 +1812,7 @@ export async function fsUpdateOrder(
   authorizedEmails: string[],
   auditEntry?: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Actualizar comanda #${order.number}`);
   const ordId = sanitizeFirestoreId(order.id, 'ord');
   const path = `orders/${ordId}`;
   const ordRef = doc(db, 'orders', ordId);
@@ -1699,6 +1839,7 @@ export async function fsUpdateOrder(
     };
   }
 
+  const finishUpload = beginPendingUpload(`Actualizar comanda #${order.number}`);
   try {
     await runTransaction(db, async (tx) => {
       const ordSnap = await tx.get(ordRef);
@@ -1735,6 +1876,8 @@ export async function fsUpdateOrder(
       }
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -1745,6 +1888,7 @@ export async function fsSplitOrder(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<number> {
+  assertPosPrimaryWriteAllowed(`Dividir cuenta #${updatedOriginal.number}`);
   const origId = sanitizeFirestoreId(updatedOriginal.id, 'ord');
   const newId = sanitizeFirestoreId(splitOrder.id, 'ord');
   const path = `orders/${origId}`;
@@ -1752,6 +1896,7 @@ export async function fsSplitOrder(
   const cfgRef = doc(db, 'pos_config', 'main');
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload(`Dividir cuenta #${updatedOriginal.number}`);
   try {
     const assignedNumber = await runTransaction(db, async (tx) => {
       const [origSnap, cfgSnap] = await Promise.all([tx.get(origRef), tx.get(cfgRef)]);
@@ -1813,6 +1958,8 @@ export async function fsSplitOrder(
     }
     handleFirestoreError(error, OperationType.WRITE, path);
     return splitOrder.number;
+  } finally {
+    finishUpload();
   }
 }
 
@@ -1823,11 +1970,13 @@ export async function fsCancelOrder(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Cancelar comanda #${order.number}`);
   const ordId = sanitizeFirestoreId(order.id, 'ord');
   const path = `orders/${ordId}`;
   const ordRef = doc(db, 'orders', ordId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload(`Cancelar comanda #${order.number}`);
   try {
     await runTransaction(db, async (tx) => {
       const ordSnap = await tx.get(ordRef);
@@ -1873,6 +2022,8 @@ export async function fsCancelOrder(
       }
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -1884,6 +2035,7 @@ export async function fsCloseAndPayOrder(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<{ assignedReceipt: string }> {
+  assertPosPrimaryWriteAllowed(`Cobrar comanda #${updatedOrder.number}`);
   const ordId = sanitizeFirestoreId(updatedOrder.id, 'ord');
   const saleId = sanitizeFirestoreId(sale.id, 'sale');
   const shiftId = sanitizeFirestoreId(updatedShift.id, 'TURNO');
@@ -1931,6 +2083,7 @@ export async function fsCloseAndPayOrder(
     cardDelta = Math.max(0, Math.round(sale.amountCard || 0));
   }
 
+  const finishUpload = beginPendingUpload(`Cobrar comanda #${updatedOrder.number}`);
   try {
     const saleRef = doc(db, 'sales', saleId);
     const assignedReceipt = await runTransaction(db, async (tx) => {
@@ -2043,6 +2196,8 @@ export async function fsCloseAndPayOrder(
     }
     handleFirestoreError(error, OperationType.WRITE, `sales/${saleId}`);
     return { assignedReceipt: sale.receipt };
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2052,10 +2207,12 @@ export async function fsCloseShift(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed('Cerrar turno de caja');
   const shiftId = sanitizeFirestoreId(shift.id, 'TURNO');
   const shiftRef = doc(db, 'shifts', shiftId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
   const audRef = doc(db, 'audit_logs', audId);
+  const finishUpload = beginPendingUpload('Cerrar turno de caja');
   try {
     await runTransaction(db, async (tx) => {
       const shiftSnap = await tx.get(shiftRef);
@@ -2087,6 +2244,8 @@ export async function fsCloseShift(
       throw error;
     }
     handleFirestoreError(error, OperationType.UPDATE, `shifts/${shiftId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2096,6 +2255,7 @@ export async function fsOpenNewShift(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed('Abrir turno de caja');
   const shiftId = sanitizeFirestoreId(shift.id, 'TURNO');
   const shiftRef = doc(db, 'shifts', shiftId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
@@ -2103,6 +2263,7 @@ export async function fsOpenNewShift(
   const email = (user.email || '').toLowerCase();
   const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
 
+  const finishUpload = beginPendingUpload('Abrir nuevo turno de caja');
   try {
     const openShiftSpec = buildOpenShiftQuerySpec(email, isBootstrapAdmin);
     let candidateOpenShiftRef: ReturnType<typeof doc> | null = null;
@@ -2148,6 +2309,8 @@ export async function fsOpenNewShift(
       throw error;
     }
     handleFirestoreError(error, OperationType.CREATE, `shifts/${shiftId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2157,9 +2320,11 @@ export async function fsCreateInventoryItem(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Crear insumo #${item.clave}`);
   const itemId = sanitizeFirestoreId(String(item.clave), 'inv');
   const itemRef = doc(db, 'inventory', itemId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const finishUpload = beginPendingUpload(`Crear insumo #${item.clave}`);
   try {
     await runTransaction(db, async (tx) => {
       const existingSnap = await tx.get(itemRef);
@@ -2188,6 +2353,8 @@ export async function fsCreateInventoryItem(
       throw error;
     }
     handleFirestoreError(error, OperationType.CREATE, `inventory/${itemId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2197,9 +2364,11 @@ export async function fsUpdateInventoryItemMetadata(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Actualizar insumo #${item.clave}`);
   const itemId = sanitizeFirestoreId(String(item.clave), 'inv');
   const itemRef = doc(db, 'inventory', itemId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const finishUpload = beginPendingUpload(`Actualizar insumo #${item.clave}`);
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(itemRef);
@@ -2239,6 +2408,8 @@ export async function fsUpdateInventoryItemMetadata(
       throw error;
     }
     handleFirestoreError(error, OperationType.UPDATE, `inventory/${itemId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2248,9 +2419,11 @@ export async function fsDeleteInventoryItem(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Eliminar insumo #${clave}`);
   const itemId = sanitizeFirestoreId(String(clave), 'inv');
   const itemRef = doc(db, 'inventory', itemId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const finishUpload = beginPendingUpload(`Eliminar insumo #${clave}`);
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(itemRef);
@@ -2261,6 +2434,8 @@ export async function fsDeleteInventoryItem(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `inventory/${itemId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2272,6 +2447,7 @@ export async function fsSaveInventoryMovement(
   auditEntry: AuditLogEntry,
   options?: { updateCost?: boolean }
 ): Promise<number> {
+  assertPosPrimaryWriteAllowed(`Movimiento inventario #${item.clave}`);
   const itemId = sanitizeFirestoreId(String(item.clave), 'inv');
   const itemRef = doc(db, 'inventory', itemId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
@@ -2284,6 +2460,7 @@ export async function fsSaveInventoryMovement(
     return Math.max(0, qty);
   };
 
+  const finishUpload = beginPendingUpload(`Movimiento inventario #${item.clave}`);
   try {
     const finalStock = await runTransaction(db, async (tx) => {
       const snap = await tx.get(itemRef);
@@ -2388,6 +2565,8 @@ export async function fsSaveInventoryMovement(
     }
     handleFirestoreError(error, OperationType.UPDATE, `inventory/${itemId}`);
     return Math.max(0, Number(item.stock) || 0);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2398,11 +2577,13 @@ export async function fsBatchMergeInventoryItems(
   authorizedEmails: string[],
   workspaceOwnerUid: string
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed('Importar inventario');
   if (items.length === 0) return;
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
   const emails = ensureEmailList(authorizedEmails);
   const chunkSize = 150;
 
+  const finishUpload = beginPendingUpload(`Importar ${items.length} insumos`);
   try {
     for (let i = 0; i < items.length; i += chunkSize) {
       const slice = items.slice(i, i + chunkSize);
@@ -2444,6 +2625,8 @@ export async function fsBatchMergeInventoryItems(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'inventory');
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2454,10 +2637,12 @@ export async function fsSaveStaffUser(
   workspaceOwnerUid: string,
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Guardar usuario ${staffUser.name}`);
   const staffId = sanitizeFirestoreId(staffUser.id, 'usr');
   const staffRef = doc(db, 'staff_users', staffId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload(`Guardar usuario ${staffUser.name}`);
   try {
     let resolvedPinHash = typeof staffUser.pinHash === 'string' ? staffUser.pinHash.trim() : '';
     let resolvedMustChangePin = Boolean(staffUser.mustChangePin);
@@ -2495,6 +2680,8 @@ export async function fsSaveStaffUser(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `staff_users/${staffId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2505,6 +2692,7 @@ export async function fsUpdateStaffPin(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<string> {
+  assertPosPrimaryWriteAllowed('Actualizar PIN');
   const cleanId = sanitizeFirestoreId(staffId, 'usr');
   if (!isValidFourDigitPin(newPin) || isWeakDefaultPin(newPin)) {
     throw new Error('Ingresa un nuevo PIN de 4 dígitos distinto a 0000.');
@@ -2512,6 +2700,7 @@ export async function fsUpdateStaffPin(
   const staffRef = doc(db, 'staff_users', cleanId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload('Actualizar PIN de empleado');
   try {
     const newHash = await hashPin(newPin);
     await runTransaction(db, async (tx) => {
@@ -2530,6 +2719,8 @@ export async function fsUpdateStaffPin(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `staff_users/${cleanId}`);
     return '';
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2539,10 +2730,12 @@ export async function fsDeleteStaffUser(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed('Eliminar empleado');
   const cleanId = sanitizeFirestoreId(staffId, 'usr');
   const staffRef = doc(db, 'staff_users', cleanId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload('Eliminar empleado');
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(staffRef);
@@ -2553,6 +2746,8 @@ export async function fsDeleteStaffUser(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `staff_users/${cleanId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2582,7 +2777,7 @@ function buildSanitizedPosConfigDoc(
   const tipSource = overrides.suggestedTipPct !== undefined ? overrides.suggestedTipPct : existing.suggestedTipPct;
   const lockSource = overrides.autoLockMinutes !== undefined ? overrides.autoLockMinutes : existing.autoLockMinutes;
   const rawPerms = overrides.permissions ?? (existing.permissions as Record<UserRole, RolePermissions> | undefined);
-  const safePerms = normalizePermissionsMatrix(rawPerms, DEFAULT_PERMISSIONS);
+  const safePerms = buildRepairedPermissionsMatrix(rawPerms, DEFAULT_PERMISSIONS);
   const emailsSource = overrides.authorizedEmails ?? (Array.isArray(existing.authorizedEmails) ? existing.authorizedEmails : []);
 
   return {
@@ -2712,6 +2907,7 @@ export async function fsSyncAuthorizedStaffEmails(
   auditEntry?: AuditLogEntry,
   knownEmails: string[] = []
 ): Promise<{ emails: string[]; updatedCollections: number }> {
+  assertPosPrimaryWriteAllowed('Sincronizar correos autorizados');
   const callerEmail = (user.email || '').toLowerCase();
   const isBootstrapAdmin = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
 
@@ -2745,68 +2941,74 @@ export async function fsUpdatePosPermissionsAndEmails(
   user: User,
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed('Actualizar permisos');
   const emails = ensureEmailList(nextEmails);
   const cfgRef = doc(db, 'pos_config', 'main');
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload('Actualizar permisos y accesos');
   try {
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(cfgRef);
-      if (!snap.exists()) {
-        throw new Error('Configuración POS no inicializada en Firestore.');
-      }
-      const sanitizedConfig = buildSanitizedPosConfigDoc(snap.data() || {}, user.uid, {
-        permissions: nextPermissions,
-        authorizedEmails: emails,
-      });
-      tx.set(cfgRef, sanitizedConfig);
-      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, emails));
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, 'pos_config/main');
-    return;
-  }
-
-  // Propagate authorizedEmails to workspace collections so newly authorized operators can list them.
-  // Executed outside pos_config/main try/catch so downstream docs never misreport pos_config/main permissions.
-  const callerEmail = (user.email || '').toLowerCase();
-  const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
-  const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
-
-  const buildColUpdate = (colName: (typeof colsToSync)[number]): Record<string, unknown> => {
-    const updateData: Record<string, unknown> = { authorizedEmails: emails };
-    if (colName === 'inventory' || colName === 'orders') {
-      updateData.updatedAt = serverTimestamp();
-    } else if (colName === 'pos_terminals') {
-      updateData.lastSeenAt = serverTimestamp();
-      updateData.updatedAt = serverTimestamp();
-    }
-    return updateData;
-  };
-
-  for (const colName of colsToSync) {
     try {
-      const colQ = isBootstrap
-        ? query(collection(db, colName), limit(500))
-        : query(collection(db, colName), where('authorizedEmails', 'array-contains', callerEmail), limit(500));
-      const snap = await getDocs(colQ);
-      if (snap.empty) continue;
-      for (let i = 0; i < snap.docs.length; i += 400) {
-        const slice = snap.docs.slice(i, i + 400);
-        const batch = writeBatch(db);
-        for (const d of slice) {
-          batch.update(d.ref, buildColUpdate(colName));
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(cfgRef);
+        if (!snap.exists()) {
+          throw new Error('Configuración POS no inicializada en Firestore.');
         }
-        try {
-          await batch.commit();
-        } catch (batchErr) {
-          console.warn(`Batch authorizedEmails sync fallback for ${colName}:`, batchErr);
-          await Promise.allSettled(slice.map((d) => updateDoc(d.ref, buildColUpdate(colName))));
-        }
-      }
-    } catch (colErr) {
-      console.warn(`Non-fatal authorizedEmails propagation warning for ${colName}:`, colErr);
+        const sanitizedConfig = buildSanitizedPosConfigDoc(snap.data() || {}, user.uid, {
+          permissions: nextPermissions,
+          authorizedEmails: emails,
+        });
+        tx.set(cfgRef, sanitizedConfig);
+        tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, emails));
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, 'pos_config/main');
+      return;
     }
+
+    // Propagate authorizedEmails to workspace collections so newly authorized operators can list them.
+    // Executed outside pos_config/main try/catch so downstream docs never misreport pos_config/main permissions.
+    const callerEmail = (user.email || '').toLowerCase();
+    const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+    const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
+
+    const buildColUpdate = (colName: (typeof colsToSync)[number]): Record<string, unknown> => {
+      const updateData: Record<string, unknown> = { authorizedEmails: emails };
+      if (colName === 'inventory' || colName === 'orders') {
+        updateData.updatedAt = serverTimestamp();
+      } else if (colName === 'pos_terminals') {
+        updateData.lastSeenAt = serverTimestamp();
+        updateData.updatedAt = serverTimestamp();
+      }
+      return updateData;
+    };
+
+    for (const colName of colsToSync) {
+      try {
+        const colQ = isBootstrap
+          ? query(collection(db, colName), limit(500))
+          : query(collection(db, colName), where('authorizedEmails', 'array-contains', callerEmail), limit(500));
+        const snap = await getDocs(colQ);
+        if (snap.empty) continue;
+        for (let i = 0; i < snap.docs.length; i += 400) {
+          const slice = snap.docs.slice(i, i + 400);
+          const batch = writeBatch(db);
+          for (const d of slice) {
+            batch.update(d.ref, buildColUpdate(colName));
+          }
+          try {
+            await batch.commit();
+          } catch (batchErr) {
+            console.warn(`Batch authorizedEmails sync fallback for ${colName}:`, batchErr);
+            await Promise.allSettled(slice.map((d) => updateDoc(d.ref, buildColUpdate(colName))));
+          }
+        }
+      } catch (colErr) {
+        console.warn(`Non-fatal authorizedEmails propagation warning for ${colName}:`, colErr);
+      }
+    }
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2815,8 +3017,10 @@ export async function fsRecordAudit(
   user: User,
   authorizedEmails: string[]
 ): Promise<void> {
+  if (isPosSecondaryTabWriteLocked()) return;
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
   const audRef = doc(db, 'audit_logs', audId);
+  const finishUpload = beginPendingUpload('Registrar bitácora');
   try {
     await runTransaction(db, async (tx) => {
       const existing = await tx.get(audRef);
@@ -2825,6 +3029,8 @@ export async function fsRecordAudit(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `audit_logs/${audId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2835,10 +3041,12 @@ export async function fsSaveTimeClock(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Checador ${record.userName}`);
   const clkId = sanitizeFirestoreId(record.id, 'clk');
   const clkRef = doc(db, 'staff_clock', clkId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload(`Checador ${record.userName}`);
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(clkRef);
@@ -2867,6 +3075,8 @@ export async function fsSaveTimeClock(
     });
   } catch (error) {
     handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `staff_clock/${clkId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2876,9 +3086,11 @@ export async function fsUpdateRestaurantConfig(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed('Actualizar configuración');
   const cfgRef = doc(db, 'pos_config', 'main');
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
 
+  const finishUpload = beginPendingUpload('Actualizar configuración');
   try {
     await runTransaction(db, async (tx) => {
       const cfgSnap = await tx.get(cfgRef);
@@ -2900,6 +3112,8 @@ export async function fsUpdateRestaurantConfig(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'pos_config/main');
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2909,11 +3123,13 @@ export async function fsRecordCashDrawerMovement(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<{ expectedCashCents?: number }> {
+  assertPosPrimaryWriteAllowed(`Movimiento caja (${movement.type})`);
   const shiftId = sanitizeFirestoreId(movement.shiftId, 'TURNO');
   const shiftRef = doc(db, 'shifts', shiftId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
   const delta = Math.max(0, Math.round(Number(movement.amountCents) || 0));
 
+  const finishUpload = beginPendingUpload(`Movimiento caja (${movement.type})`);
   try {
     const finalExpected = await runTransaction(db, async (tx) => {
       const snap = await tx.get(shiftRef);
@@ -2966,6 +3182,8 @@ export async function fsRecordCashDrawerMovement(
     }
     handleFirestoreError(error, OperationType.UPDATE, `shifts/${shiftId}`);
     return {};
+  } finally {
+    finishUpload();
   }
 }
 
@@ -2976,6 +3194,7 @@ export async function fsMergeOrders(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed(`Unir cuentas en #${targetOrder.number}`);
   const targetId = sanitizeFirestoreId(targetOrder.id, 'ord');
   const sourceId = sanitizeFirestoreId(sourceOrderId, 'ord');
   if (targetId === sourceId) return;
@@ -2992,6 +3211,7 @@ export async function fsMergeOrders(
     updatedAt: serverTimestamp(),
   };
 
+  const finishUpload = beginPendingUpload(`Unir cuentas en #${targetOrder.number}`);
   try {
     await runTransaction(db, async (tx) => {
       const [targetSnap, sourceSnap] = await Promise.all([tx.get(targetRef), tx.get(sourceRef)]);
@@ -3041,6 +3261,8 @@ export async function fsMergeOrders(
       }
     }
     handleFirestoreError(error, OperationType.WRITE, `orders/${targetId}`);
+  } finally {
+    finishUpload();
   }
 }
 
@@ -3054,6 +3276,7 @@ export async function fsCleanupDemoData(
   authorizedEmails: string[],
   auditEntry: AuditLogEntry
 ): Promise<{ removedStaff: number; resetInventory: number; resetOrdersAndSales: number }> {
+  assertPosPrimaryWriteAllowed('Limpiar datos de demostración');
   let removedStaff = 0;
   let resetInventory = 0;
   let resetOrdersAndSales = 0;
@@ -3199,23 +3422,111 @@ export async function fsFetchStaffUsersSnapshot(user: User, _isAdmin: boolean): 
 
 export type EmployeePinVerifyErrorCode = 'INVALID_PIN' | 'NO_POS_ACCESS' | 'NOT_FOUND' | 'NETWORK';
 
-async function fetchFirestoreRolePermissions(): Promise<unknown | null> {
+interface FetchRolePermissionsResult {
+  permissions: unknown | null;
+  exists: boolean;
+  readError: unknown | null;
+}
+
+function formatRolePermissionsReadError(res: FetchRolePermissionsResult): string {
+  if (res.readError) {
+    if (isFirestoreInternalAssertionError(res.readError)) {
+      void recoverFromFirestoreInternalError(res.readError);
+      return 'Caché local de Firestore dañada. Recargando terminal...';
+    }
+    if (isFirestorePermissionError(res.readError)) {
+      return 'Sin permisos en Firestore para consultar la configuración de roles (pos_config/main).';
+    }
+    if (isTransientNetworkError(res.readError)) {
+      return 'Sin conexión con Firestore para verificar los permisos de acceso.';
+    }
+    const detail = extractErrorMessage(res.readError);
+    return detail
+      ? `No se pudo leer la configuración de roles en Firestore (${detail}).`
+      : 'No se pudo leer la configuración de roles en Firestore.';
+  }
+  if (!res.exists) {
+    return 'La configuración global pos_config/main aún no existe en Firestore. Inicia sesión como Administrador para inicializarla.';
+  }
+  return 'No se encontró la configuración de permisos por rol en Firestore.';
+}
+
+async function fetchFirestoreRolePermissions(
+  user?: User,
+  options?: { isAdmin?: boolean; authorizedEmails?: string[] }
+): Promise<FetchRolePermissionsResult> {
   const cfgRef = doc(db, 'pos_config', 'main');
+  let snap: { exists: () => boolean; data: () => DocumentData | undefined } | null = null;
+  let readError: unknown = null;
+
   try {
-    const snap = await getDocFromServer(cfgRef);
-    return snap.exists() ? (snap.data()?.permissions ?? null) : null;
-  } catch {
+    snap = await getDocFromServer(cfgRef);
+  } catch (serverErr) {
+    readError = serverErr;
     try {
-      const snap = await getDoc(cfgRef);
-      return snap.exists() ? (snap.data()?.permissions ?? null) : null;
-    } catch {
-      return null;
+      snap = await getDoc(cfgRef);
+    } catch (cacheErr) {
+      readError = cacheErr || serverErr;
+      snap = null;
     }
   }
+
+  if (!snap) {
+    return { permissions: null, exists: false, readError };
+  }
+
+  if (!snap.exists()) {
+    if (user && options?.isAdmin && !isPosSecondaryTabWriteLocked()) {
+      const seededDoc = buildSanitizedPosConfigDoc({}, user.uid, {
+        permissions: DEFAULT_PERMISSIONS,
+        authorizedEmails: ensureEmailList(options.authorizedEmails || [], user.email || ''),
+      });
+      try {
+        await setDoc(cfgRef, seededDoc);
+        return { permissions: DEFAULT_PERMISSIONS, exists: true, readError: null };
+      } catch (writeErr) {
+        return { permissions: null, exists: false, readError: writeErr || readError };
+      }
+    }
+    return { permissions: null, exists: false, readError };
+  }
+
+  const cfgData = snap.data() || {};
+  const rawPerms = cfgData.permissions;
+
+  if (needsFirestorePermissionsRepair(rawPerms)) {
+    const repairedPerms = buildRepairedPermissionsMatrix(rawPerms, DEFAULT_PERMISSIONS);
+    if (user && options?.isAdmin && !isPosSecondaryTabWriteLocked()) {
+      const sanitizedDoc = buildSanitizedPosConfigDoc(cfgData, user.uid, {
+        permissions: repairedPerms,
+        authorizedEmails: ensureEmailList(
+          Array.isArray(cfgData.authorizedEmails)
+            ? (cfgData.authorizedEmails as string[])
+            : options.authorizedEmails || [],
+          user.email || ''
+        ),
+      });
+      try {
+        await setDoc(cfgRef, sanitizedDoc);
+      } catch {
+        try {
+          await updateDoc(cfgRef, {
+            permissions: repairedPerms,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-fatal: still return repaired permissions to unblock admin recovery
+        }
+      }
+    }
+    return { permissions: repairedPerms, exists: true, readError: null };
+  }
+
+  return { permissions: rawPerms, exists: true, readError: null };
 }
 
 async function fetchFirestoreUserRoleIfNonAdmin(user: User): Promise<{ isAdmin: boolean; role: string | null }> {
-  const email = (user.email || '').toLowerCase();
+  const email = (user.email || '').trim().toLowerCase();
   if (user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL) {
     return { isAdmin: true, role: 'admin' };
   }
@@ -3255,8 +3566,20 @@ async function verifyFirestorePosAccessForSession(
   staffName: string,
   authorizedEmails: string[]
 ): Promise<{ allowed: boolean; error?: string }> {
-  const fsPermissions = await fetchFirestoreRolePermissions();
   const userIdentity = await fetchFirestoreUserRoleIfNonAdmin(user);
+  const permResult = await fetchFirestoreRolePermissions(user, {
+    isAdmin: userIdentity.isAdmin,
+    authorizedEmails,
+  });
+
+  if (permResult.permissions === null) {
+    return {
+      allowed: false,
+      error: formatRolePermissionsReadError(permResult),
+    };
+  }
+
+  const fsPermissions = permResult.permissions;
 
   if (!userIdentity.isAdmin) {
     const sessionAccess = verifyRoleHasPosAccess(fsPermissions, userIdentity.role);
@@ -3320,6 +3643,9 @@ export async function fsVerifyEmployeePinFromFirestore(
       (u) => u.id === staffId || sanitizeFirestoreId(u.id, 'usr') === cleanStaffId
     );
     if (!candidate) return null;
+    if (!candidate.pinHash && !isValidFourDigitPin(candidate.pin || '')) {
+      return null;
+    }
     const valid = await verifyPinSecret(cleanPin, candidate.pinHash, candidate.pin);
     if (!valid) {
       return { ok: false, errorCode: 'INVALID_PIN', error: 'PIN incorrecto. Verifica tus 4 dígitos.' };
@@ -3343,15 +3669,41 @@ export async function fsVerifyEmployeePinFromFirestore(
     };
   };
 
+  let lastReadError: unknown = null;
+
   try {
-    let snap = null;
+    let snap: { exists: () => boolean; id: string; data: () => DocumentData | undefined } | null = null;
     try {
       snap = await getDocFromServer(staffRef);
-    } catch {
+    } catch (serverErr) {
+      lastReadError = serverErr;
       try {
-        snap = await getDoc(staffRef);
-      } catch {
+        const cacheSnap = await getDoc(staffRef);
+        snap = cacheSnap;
+      } catch (cacheErr) {
+        lastReadError = cacheErr || serverErr;
         snap = null;
+      }
+    }
+
+    if (!snap || !snap.exists()) {
+      const callerEmail = (user.email || '').toLowerCase();
+      const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+      try {
+        const byIdQ = isBootstrap
+          ? query(collection(db, 'staff_users'), where('id', '==', staffId), limit(1))
+          : query(
+              collection(db, 'staff_users'),
+              where('authorizedEmails', 'array-contains', callerEmail),
+              where('id', '==', staffId),
+              limit(1)
+            );
+        const byIdSnap = await getDocs(byIdQ);
+        if (!byIdSnap.empty) {
+          snap = byIdSnap.docs[0];
+        }
+      } catch (queryErr) {
+        if (!lastReadError) lastReadError = queryErr;
       }
     }
 
@@ -3370,14 +3722,49 @@ export async function fsVerifyEmployeePinFromFirestore(
         }
         return fallbackRes;
       }
+      if (lastReadError) {
+        if (isFirestoreInternalAssertionError(lastReadError)) {
+          void recoverFromFirestoreInternalError(lastReadError);
+          return {
+            ok: false,
+            errorCode: 'NETWORK',
+            error: 'Caché local de Firestore dañada. Recargando terminal...',
+          };
+        }
+        if (isFirestorePermissionError(lastReadError)) {
+          return {
+            ok: false,
+            errorCode: 'NETWORK',
+            error: 'Sin permisos en Firestore para consultar este empleado. Verifica reglas y correos autorizados.',
+          };
+        }
+        if (isTransientNetworkError(lastReadError)) {
+          return {
+            ok: false,
+            errorCode: 'NETWORK',
+            error: 'Sin conexión con Firestore para consultar el empleado.',
+          };
+        }
+        const detail = extractErrorMessage(lastReadError);
+        return {
+          ok: false,
+          errorCode: 'NETWORK',
+          error: detail
+            ? `No se pudo consultar el empleado en Firestore (${detail}).`
+            : 'No se pudo consultar el empleado en Firestore.',
+        };
+      }
       return {
         ok: false,
         errorCode: snap === null ? 'NETWORK' : 'NOT_FOUND',
-        error: snap === null ? 'No se pudo consultar el empleado en Firestore.' : 'Empleado no encontrado en Firestore.',
+        error:
+          snap === null
+            ? 'No se pudo consultar el empleado en Firestore.'
+            : 'Empleado no encontrado en Firestore. Pulsa "Actualizar" para recargar la lista.',
       };
     }
 
-    const data = snap.data();
+    const data = snap.data() || {};
     const valid = await verifyPinSecret(
       cleanPin,
       typeof data.pinHash === 'string' ? data.pinHash : undefined,
@@ -3420,10 +3807,20 @@ export async function fsVerifyEmployeePinFromFirestore(
 
     return { ok: true, user: verifiedUser };
   } catch (error) {
+    if (isFirestoreInternalAssertionError(error)) {
+      void recoverFromFirestoreInternalError(error);
+    }
     const fallbackRes = await fallbackVerify();
     if (fallbackRes) return fallbackRes;
     console.warn('fsVerifyEmployeePinFromFirestore error:', error);
-    return { ok: false, errorCode: 'NETWORK', error: 'No se pudo verificar el PIN con Firestore.' };
+    const detail = extractErrorMessage(error);
+    return {
+      ok: false,
+      errorCode: 'NETWORK',
+      error: detail
+        ? `No se pudo verificar el PIN con Firestore (${detail}).`
+        : 'No se pudo verificar el PIN con Firestore.',
+    };
   }
 }
 
@@ -3443,8 +3840,15 @@ export async function fsVerifyAnyAdminPinFromFirestore(
     for (const adm of admins) {
       const valid = await verifyPinSecret(cleanPin, adm.pinHash, adm.pin);
       if (valid) {
-        const fsPermissions = await fetchFirestoreRolePermissions();
-        const adminAccess = verifyRoleHasPosAccess(fsPermissions, 'admin');
+        const userIdentity = await fetchFirestoreUserRoleIfNonAdmin(user);
+        const permResult = await fetchFirestoreRolePermissions(user, {
+          isAdmin: userIdentity.isAdmin,
+          authorizedEmails,
+        });
+        if (permResult.permissions === null) {
+          return { ok: false, error: formatRolePermissionsReadError(permResult) };
+        }
+        const adminAccess = verifyRoleHasPosAccess(permResult.permissions, 'admin');
         if (!adminAccess.allowed) {
           return { ok: false, error: adminAccess.reason };
         }
@@ -3506,8 +3910,15 @@ export async function fsVerifyAnyAdminPinFromFirestore(
           role: 'admin',
           mustChangePin: Boolean(data.mustChangePin || isWeakDefaultPin(cleanPin)),
         };
-        const fsPermissions = await fetchFirestoreRolePermissions();
-        const adminAccess = verifyRoleHasPosAccess(fsPermissions, 'admin');
+        const userIdentity = await fetchFirestoreUserRoleIfNonAdmin(user);
+        const permResult = await fetchFirestoreRolePermissions(user, {
+          isAdmin: userIdentity.isAdmin,
+          authorizedEmails,
+        });
+        if (permResult.permissions === null) {
+          return { ok: false, error: formatRolePermissionsReadError(permResult) };
+        }
+        const adminAccess = verifyRoleHasPosAccess(permResult.permissions, 'admin');
         if (!adminAccess.allowed) {
           return { ok: false, error: adminAccess.reason };
         }
@@ -3550,6 +3961,9 @@ export async function upsertTerminalHeartbeat(
   authorizedEmails: string[],
   options?: { force?: boolean }
 ): Promise<void> {
+  if (isPosSecondaryTabWriteLocked()) {
+    return;
+  }
   const cleanId = sanitizeFirestoreId(params.deviceId, 'term').slice(0, 64);
   const emails = ensureEmailList(authorizedEmails, user.email);
   const fingerprint = `${user.uid}|${params.station}|${params.stationName}|${params.staffName}|${params.staffRole}|${params.online}|${emails.join(',')}`;
@@ -3673,6 +4087,7 @@ export function subscribeTerminalSessions(
 }
 
 export async function deleteTerminalSession(deviceId: string): Promise<void> {
+  assertPosPrimaryWriteAllowed('Eliminar terminal');
   const cleanId = sanitizeFirestoreId(deviceId, 'term').slice(0, 64);
   const termRef = doc(db, 'pos_terminals', cleanId);
   try {
@@ -3689,7 +4104,9 @@ export async function deleteTerminalSession(deviceId: string): Promise<void> {
 
 export function subscribeFirestoreSyncPulse(onSynced: (syncedAtMs: number) => void): () => void {
   return onSnapshotsInSync(db, () => {
-    onSynced(Date.now());
+    const now = Date.now();
+    markSnapshotsInSync(now);
+    onSynced(now);
   });
 }
 
@@ -3858,6 +4275,7 @@ export async function fsUpdateDigitalMenuOrderStatus(
   staffName: string,
   acceptedOrderId?: string
 ): Promise<void> {
+  assertPosPrimaryWriteAllowed('Actualizar pedido menú digital');
   const cleanId = sanitizeFirestoreId(menuOrderId, 'dmo');
   const ref = doc(db, 'digital_menu_orders', cleanId);
   const updatePayload: Record<string, unknown> = {
@@ -3868,5 +4286,10 @@ export async function fsUpdateDigitalMenuOrderStatus(
   if (acceptedOrderId) {
     updatePayload.acceptedOrderId = sanitizeFirestoreId(acceptedOrderId, 'ord');
   }
-  await updateDoc(ref, updatePayload);
+  const finishUpload = beginPendingUpload(`Actualizar pedido menú digital (${status})`);
+  try {
+    await updateDoc(ref, updatePayload);
+  } finally {
+    finishUpload();
+  }
 }

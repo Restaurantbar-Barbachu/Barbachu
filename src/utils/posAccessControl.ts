@@ -87,6 +87,24 @@ export function isLegacyPermissionsWithoutPosAccess(rawPermissions: unknown): bo
   return entries.every((entry) => !(POS_ACCESS_PERMISSION_KEY in entry));
 }
 
+export function hasValidRolePermissionsMap(rawPermissions: unknown): boolean {
+  if (!rawPermissions || typeof rawPermissions !== 'object' || Array.isArray(rawPermissions)) {
+    return false;
+  }
+  return Object.values(rawPermissions as Record<string, unknown>).some(
+    (v) => Boolean(v) && typeof v === 'object'
+  );
+}
+
+/**
+ * Detects missing, empty, non-object, or pre-`acceso-pos` legacy permission
+ * configurations in Firestore while returning false for any modern map that
+ * already defines `acceso-pos` (including explicit `false` restrictions).
+ */
+export function needsFirestorePermissionsRepair(rawPermissions: unknown): boolean {
+  return !hasValidRolePermissionsMap(rawPermissions) || isLegacyPermissionsWithoutPosAccess(rawPermissions);
+}
+
 /**
  * Normalizes a Firestore permissions map against default permissions while
  * preserving explicit `false` values and not silently granting `'acceso-pos'`
@@ -129,4 +147,18 @@ export function normalizePermissionsMatrix(
     }
   }
   return result;
+}
+
+/**
+ * Repairs missing/uninitialized permission maps from `defaults`, or migrates
+ * legacy pre-`acceso-pos` maps while strictly preserving explicit restrictions.
+ */
+export function buildRepairedPermissionsMatrix(
+  rawPermissions: unknown,
+  defaults: Record<UserRole, RolePermissions>
+): Record<UserRole, RolePermissions> {
+  if (!hasValidRolePermissionsMap(rawPermissions)) {
+    return normalizePermissionsMatrix(defaults, defaults);
+  }
+  return normalizePermissionsMatrix(rawPermissions, defaults);
 }

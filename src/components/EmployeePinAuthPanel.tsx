@@ -16,6 +16,11 @@ import {
   fsFetchStaffUsersSnapshot,
   fsVerifyEmployeePinFromFirestore,
 } from '../lib/firestoreSync';
+import { isTransientNetworkError } from '../lib/offlineOrderQueue';
+import {
+  extractErrorMessage,
+  isFirestorePermissionError,
+} from '../utils/firestoreRecovery';
 import { sharedPinRateLimiter } from '../utils/pinSecurity';
 import { verifyRoleHasPosAccess } from '../utils/posAccessControl';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -193,9 +198,22 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
       const fresh = await fsFetchStaffUsersSnapshot(firebaseUser, isFirebaseAdmin);
       if (fresh.length > 0 && onSyncUsers) {
         onSyncUsers(fresh);
+      } else if (fresh.length === 0) {
+        setErrorMsg('No se encontraron perfiles de empleados en Firestore para esta cuenta.');
       }
-    } catch {
-      setErrorMsg('No se pudo actualizar la lista desde Firestore.');
+    } catch (err) {
+      if (isFirestorePermissionError(err)) {
+        setErrorMsg('Sin permisos en Firestore para consultar empleados (verifica acceso o reglas).');
+      } else if (isTransientNetworkError(err)) {
+        setErrorMsg('Sin conexión con Firestore. Revisa tu internet e intenta de nuevo.');
+      } else {
+        const detail = extractErrorMessage(err);
+        setErrorMsg(
+          detail
+            ? `No se pudo actualizar la lista desde Firestore (${detail}).`
+            : 'No se pudo actualizar la lista desde Firestore.'
+        );
+      }
     } finally {
       setRefreshing(false);
     }

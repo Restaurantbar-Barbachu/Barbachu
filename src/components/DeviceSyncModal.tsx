@@ -15,6 +15,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import type { DeviceConfig, DeviceStation, TerminalSession } from '../types';
 import type { QueuedOrderOp } from '../lib/offlineOrderQueue';
+import type { DerivedFirestoreSyncStatus } from '../utils/syncStatus';
 import { DEVICE_STATION_NAMES } from '../storage';
 import { measureCloudLatencyMs } from '../lib/firebase';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -31,6 +32,8 @@ interface DeviceSyncModalProps {
   isAdmin: boolean;
   queuedOrderOps?: QueuedOrderOp[];
   isFlushingQueue?: boolean;
+  syncStatus?: DerivedFirestoreSyncStatus;
+  inFlightLabels?: string[];
   onFlushOfflineQueue?: () => Promise<void>;
   onUpdateDeviceStation: (station: DeviceStation, stationName: string, autoLockMinutes: number) => void;
   onForceSyncHeartbeat?: () => Promise<void>;
@@ -68,6 +71,8 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
   isAdmin,
   queuedOrderOps = [],
   isFlushingQueue = false,
+  syncStatus,
+  inFlightLabels = [],
   onFlushOfflineQueue,
   onUpdateDeviceStation,
   onForceSyncHeartbeat,
@@ -173,8 +178,22 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
               >
                 Conectividad de Dispositivos & Sync Cloud
               </h3>
-              <p className={`text-xs font-mono mt-0.5 truncate tabular-nums ${isOnline ? 'text-[#25d366]' : 'text-[#f2a93b]'}`}>
-                {isOnline
+              <p
+                className={`text-xs font-mono mt-0.5 truncate tabular-nums ${
+                  syncStatus?.phase === 'error'
+                    ? 'text-[#ff7b7b]'
+                    : !isOnline || syncStatus?.phase === 'offline'
+                    ? 'text-[#f2a93b]'
+                    : syncStatus?.phase === 'syncing'
+                    ? 'text-[#eed889]'
+                    : 'text-[#25d366]'
+                }`}
+              >
+                {syncStatus
+                  ? `● ${syncStatus.label} · ${syncStatus.totalPending} ${
+                      syncStatus.totalPending === 1 ? 'operación pendiente' : 'operaciones pendientes'
+                    } · ${activeTerminalsCount || 1} terminal(es)`
+                  : isOnline
                   ? `● En línea · ${activeTerminalsCount || 1} terminal(es) activa(s) · ${formatRelativeAgo(lastSyncMs)}`
                   : '● Offline · Cola local activa (sincroniza al reconectar)'}
               </p>
@@ -222,6 +241,56 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
               <div className="font-mono font-bold text-[#e8d090] text-sm mt-0.5 truncate">{deviceId}</div>
             </div>
           </div>
+
+          {syncStatus && (
+            <div className="pt-2 border-t border-white/10 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[rgba(240,230,211,0.75)]">{syncStatus.detail}</span>
+                <span
+                  className={`font-mono font-bold tabular-nums px-2 py-0.5 rounded-lg border text-[11px] ${
+                    syncStatus.totalPending > 0
+                      ? 'bg-[#e5a43b]/15 text-[#ffe08a] border-[#e5a43b]/40'
+                      : 'bg-[#122822] text-[#25d366] border-[#25d366]/35'
+                  }`}
+                >
+                  Total pendientes de carga: {syncStatus.totalPending}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
+                <div className="px-2.5 py-2 rounded-xl bg-white/[0.03] border border-white/5">
+                  <div className="text-[rgba(240,230,211,0.62)]">En curso</div>
+                  <div className="font-mono font-bold text-white text-xs mt-0.5">
+                    {syncStatus.inFlightCount}
+                  </div>
+                </div>
+                <div className="px-2.5 py-2 rounded-xl bg-white/[0.03] border border-white/5">
+                  <div className="text-[rgba(240,230,211,0.62)]">Caché Firestore</div>
+                  <div className="font-mono font-bold text-white text-xs mt-0.5">
+                    {syncStatus.cachePendingCount}
+                  </div>
+                </div>
+                <div className="px-2.5 py-2 rounded-xl bg-white/[0.03] border border-white/5">
+                  <div className="text-[rgba(240,230,211,0.62)]">Cola Offline</div>
+                  <div className="font-mono font-bold text-white text-xs mt-0.5">
+                    {syncStatus.offlineQueueCount}
+                  </div>
+                </div>
+              </div>
+              {inFlightLabels.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-[rgba(240,230,211,0.65)]">Subiendo ahora:</span>
+                  {inFlightLabels.slice(0, 4).map((opLabel, idx) => (
+                    <span
+                      key={`${opLabel}-${idx}`}
+                      className="px-2 py-0.5 rounded-md bg-[#c8a84b]/15 border border-[#c8a84b]/35 text-[#eed889] font-mono"
+                    >
+                      {opLabel}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* IndexedDB Offline Sync Queue */}

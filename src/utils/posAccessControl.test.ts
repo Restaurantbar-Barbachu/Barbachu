@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildRepairedPermissionsMatrix,
+  hasValidRolePermissionsMap,
   isLegacyPermissionsWithoutPosAccess,
+  needsFirestorePermissionsRepair,
   normalizePermissionsMatrix,
   POS_ACCESS_PERMISSION_KEY,
   verifyRoleHasPosAccess,
@@ -87,5 +90,51 @@ describe('normalizePermissionsMatrix and legacy detection', () => {
     assert.equal(normalized.caja['acceso-pos'], false);
     assert.equal(normalized.mesero['acceso-pos'], true);
     assert.equal(normalized.cocina['acceso-pos'], false);
+  });
+
+  it('flags missing, null, empty, and legacy permissions for repair while preserving explicit denials', () => {
+    assert.equal(hasValidRolePermissionsMap(null), false);
+    assert.equal(hasValidRolePermissionsMap({}), false);
+    assert.equal(hasValidRolePermissionsMap([]), false);
+
+    assert.equal(needsFirestorePermissionsRepair(undefined), true);
+    assert.equal(needsFirestorePermissionsRepair(null), true);
+    assert.equal(needsFirestorePermissionsRepair({}), true);
+    assert.equal(
+      needsFirestorePermissionsRepair({
+        admin: { canEditCatalog: true },
+        mesero: { canTakeOrders: true },
+      }),
+      true
+    );
+
+    // Modern matrix with explicit acceso-pos: false must never be overwritten
+    assert.equal(
+      needsFirestorePermissionsRepair({
+        admin: { 'acceso-pos': true },
+        caja: { 'acceso-pos': false },
+        mesero: { 'acceso-pos': false },
+        cocina: { 'acceso-pos': false },
+      }),
+      false
+    );
+    assert.equal(
+      needsFirestorePermissionsRepair({
+        mesero: ['acceso-pos'],
+      }),
+      false
+    );
+
+    const fromNull = buildRepairedPermissionsMatrix(null, DEFAULT_PERMISSIONS);
+    assert.equal(fromNull.admin['acceso-pos'], true);
+    assert.equal(fromNull.mesero['acceso-pos'], true);
+
+    const fromLegacy = buildRepairedPermissionsMatrix(
+      { admin: { canEditCatalog: true }, caja: { canCollectPayment: true, canEditCatalog: false } },
+      DEFAULT_PERMISSIONS
+    );
+    assert.equal(fromLegacy.admin['acceso-pos'], true);
+    assert.equal(fromLegacy.caja['acceso-pos'], true);
+    assert.equal(fromLegacy.caja.canEditCatalog, false);
   });
 });

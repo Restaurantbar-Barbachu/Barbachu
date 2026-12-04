@@ -261,7 +261,8 @@ export function isTransientNetworkError(error: unknown): boolean {
   if (
     message.startsWith('ORDER_CLOSED:') ||
     message.startsWith('ALREADY_PAID:') ||
-    message.startsWith('SHIFT_CLOSED:')
+    message.startsWith('SHIFT_CLOSED:') ||
+    message.startsWith('SECONDARY_INSTANCE_READONLY:')
   ) {
     return false;
   }

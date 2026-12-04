@@ -15,7 +15,6 @@ import {
   ChefHat,
   Clock,
   Cloud,
-  CloudUpload,
   Copy,
   DollarSign,
   Edit3,
@@ -44,7 +43,6 @@ import {
   Trash2,
   UserCheck,
   UtensilsCrossed,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
@@ -78,10 +76,12 @@ import {
 } from './EmployeePinAuthPanel';
 import { IosPinPadModal } from './IosPinPadModal';
 import { DeviceSyncModal } from './DeviceSyncModal';
+import { FirestoreSyncIndicator } from './FirestoreSyncIndicator';
 import { PushNotificationsModal } from './PushNotificationsModal';
 import { PWAInstallButton } from './PwaControls';
 import { SwipeToDeleteRow } from './SwipeToDeleteRow';
 import { useOnlineStatus } from '../hooks/usePwaStatus';
+import { useFirestoreSyncStatus } from '../hooks/useFirestoreSyncStatus';
 import { useOrderPushNotifications } from '../hooks/useOrderPushNotifications';
 import {
   useModifiers,
@@ -170,6 +170,15 @@ import { toLocalDateKey } from '../utils/dashboardMetrics';
 import { downloadCsvFile } from '../utils/csv';
 import { isValidFourDigitPin, isWeakDefaultPin, verifyPinSecret } from '../utils/pinSecurity';
 import { verifyRoleHasPosAccess } from '../utils/posAccessControl';
+import { updateAppDiagnosticState } from '../utils/errorDiagnostics';
+import { getFirestoreConnectionConfig, getFirestorePersistenceMode } from '../lib/firebase';
+import {
+  claimPosPrimaryControl,
+  formatSecondaryInstanceError,
+  getPosTabCoordinationState,
+  subscribePosTabState,
+  type PosTabCoordinationState,
+} from '../utils/posTabCoordinator';
 import {
   buildCatalogHierarchy,
   filterCatalogProductsByHierarchy,
@@ -218,6 +227,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const isOnline = useOnlineStatus();
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
   const platformLabel = useMemo(() => detectDevicePlatformLabel(), []);
+  const [posTabState, setPosTabState] = useState<PosTabCoordinationState>(() =>
+    getPosTabCoordinationState()
+  );
   const [terminals, setTerminals] = useState<TerminalSession[]>([]);
   const [lastSyncMs, setLastSyncMs] = useState<number | null>(null);
   const [state, setState] = useState<FullPosState>(() => loadPosState());
@@ -615,8 +627,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       setActiveToast({
         id: `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         variant,
-        title: msg,
-        detail,
+        title: formatSecondaryInstanceError(msg),
+        detail: detail ? formatSecondaryInstanceError(detail) : detail,
       });
     },
     []
@@ -752,6 +764,141 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     setItemNoteValue,
     setActivePreCheckOrder,
   });
+
+  const {
+    status: firestoreSyncStatus,
+    inFlightLabels: firestoreInFlightLabels,
+    effectiveLastSyncMs,
+  } = useFirestoreSyncStatus({
+    isBooting: cloudBooting,
+    isFlushingQueue,
+    lastSyncMs,
+    offlineQueueCountOverride: pendingQueueCount,
+    hasFatalError: Boolean(syncError),
+  });
+
+  useEffect(() => {
+    return subscribePosTabState((next) => {
+      setPosTabState(next);
+    });
+  }, []);
+
+  useEffect(() => {
+    const permissionsSummary: Record<string, Record<string, boolean>> = {};
+    if (state.permissions && typeof state.permissions === 'object') {
+      for (const [roleKey, rolePerms] of Object.entries(state.permissions)) {
+        if (rolePerms && typeof rolePerms === 'object') {
+          const cleanFlags: Record<string, boolean> = {};
+          for (const [permKey, permVal] of Object.entries(rolePerms)) {
+            if (typeof permVal === 'boolean') {
+              cleanFlags[permKey] = permVal;
+            }
+          }
+          permissionsSummary[roleKey] = cleanFlags;
+        }
+      }
+    }
+
+    updateAppDiagnosticState({
+      appView: 'pos',
+      posSubview: view,
+      authReady,
+      authLoading,
+      authError,
+      firebaseSignedIn: Boolean(firebaseUser),
+      firebaseEmailVerified: Boolean(firebaseUser?.emailVerified),
+      firebaseUserRole,
+      isFirebaseAdmin,
+      workspaceAuthorized,
+      posAccessAllowed,
+      posAccessError,
+      cloudBooting,
+      syncErrorMessage: null,
+      employeeAuthenticated,
+      activeUserRole: state.activeUser?.role ?? null,
+      isSessionLocked,
+      pinPadMode,
+      isOnline,
+      deviceId,
+      station: state.deviceConfig?.station || 'todos',
+      terminalsCount: terminals.length,
+      persistenceMode: getFirestorePersistenceMode(),
+      syncPhase: firestoreSyncStatus.phase,
+      pendingUploadsTotal: firestoreSyncStatus.totalPending,
+      firestoreConnection: {
+        ...getFirestoreConnectionConfig(),
+        syncPhase: firestoreSyncStatus.phase,
+        pendingUploadsTotal: firestoreSyncStatus.totalPending,
+      },
+      globalConfig: {
+        restaurant: {
+          name: state.config.name,
+          tagline: state.config.tagline,
+          currency: state.config.currency,
+          suggestedTipPct: state.config.suggestedTipPct,
+          autoLockMinutes: state.config.autoLockMinutes,
+          hasAddress: Boolean(state.config.address),
+          hasPhone: Boolean(state.config.phone),
+          hasWhatsapp: Boolean(state.config.whatsappNumber),
+        },
+        deviceConfig: {
+          station: state.deviceConfig?.station,
+          stationName: state.deviceConfig?.stationName,
+          autoLockMinutes: state.deviceConfig?.autoLockMinutes,
+        },
+        nextOrderNumber: state.nextOrderNumber,
+        nextReceiptNumber: state.nextReceiptNumber,
+        authorizedEmailsCount: authorizedEmails.length,
+        workspaceOwnerUidPresent: Boolean(workspaceOwnerUid),
+        permissionsSummary,
+      },
+      collectionsCount: {
+        products: state.products.length,
+        orders: state.orders.length,
+        sales: state.sales.length,
+        users: state.users.length,
+        shifts: state.shift ? 1 : 0,
+        terminals: terminals.length,
+      },
+    });
+  }, [
+    view,
+    authReady,
+    authLoading,
+    authError,
+    firebaseUser,
+    firebaseUserRole,
+    isFirebaseAdmin,
+    workspaceAuthorized,
+    posAccessAllowed,
+    posAccessError,
+    cloudBooting,
+    employeeAuthenticated,
+    state.activeUser?.role,
+    isSessionLocked,
+    pinPadMode,
+    isOnline,
+    deviceId,
+    state.deviceConfig?.station,
+    state.deviceConfig?.stationName,
+    state.deviceConfig?.autoLockMinutes,
+    state.config,
+    state.nextOrderNumber,
+    state.nextReceiptNumber,
+    state.permissions,
+    authorizedEmails.length,
+    workspaceOwnerUid,
+    terminals.length,
+    firestoreSyncStatus.phase,
+    firestoreSyncStatus.totalPending,
+    state.products.length,
+    state.orders.length,
+    state.sales.length,
+    state.users.length,
+    state.shift,
+    posTabState.role,
+    posTabState.activePeerCount,
+  ]);
 
   const handleNotificationNavigation = useCallback(
     ({ orderId, targetView }: { orderId: string; targetView: 'kitchen' | 'pos' | 'menu_orders' }) => {
@@ -1766,10 +1913,43 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   useDialogA11y(manualItemModalOpen, () => setManualItemModalOpen(false));
   useDialogA11y(isMenuOrdersModalOpen, () => setIsMenuOrdersModalOpen(false));
 
+  const secondaryInstanceBanner = posTabState.isSecondary ? (
+    <div
+      role="alert"
+      className="p-3.5 rounded-2xl bg-[#38270c]/95 border border-[#e5a43b]/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg text-left"
+    >
+      <div className="flex items-start sm:items-center gap-3 min-w-0">
+        <div className="w-9 h-9 rounded-xl bg-[#e5a43b]/20 text-[#ffe08a] flex items-center justify-center shrink-0">
+          <AlertTriangle className="w-4 h-4" />
+        </div>
+        <div className="min-w-0">
+          <div className="text-xs font-bold text-[#ffe08a]">
+            Otra pestaña del POS está activa en este navegador (Modo Solo Lectura)
+          </div>
+          <p className="text-[11px] text-[#f0e6d3]/85 mt-0.5 leading-snug">
+            Se detectó otra instancia del POS mediante BroadcastChannel. La escritura en Firestore está deshabilitada en esta pestaña secundaria para evitar conflictos de datos.
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => claimPosPrimaryControl()}
+        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#e5a43b] hover:bg-[#f2b859] text-[#0a0a0b] font-bold text-xs shrink-0 transition-colors"
+      >
+        Tomar control aquí
+      </button>
+    </div>
+  ) : null;
+
   // Auth loading state
   if (!authReady || cloudBooting) {
     return (
       <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6">
+        {secondaryInstanceBanner && (
+          <div className="fixed top-3 inset-x-3 z-[70] max-w-3xl mx-auto">
+            {secondaryInstanceBanner}
+          </div>
+        )}
         <div className="text-center space-y-4">
           <BarbachuLogo className="w-20 h-auto mx-auto" />
           <p className="text-xs uppercase tracking-widest text-[#c8a84b] font-bold">
@@ -1784,6 +1964,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   if (!firebaseUser) {
     return (
       <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6">
+        {secondaryInstanceBanner && (
+          <div className="fixed top-3 inset-x-3 z-[70] max-w-3xl mx-auto">
+            {secondaryInstanceBanner}
+          </div>
+        )}
         <div className="max-w-md w-full ios-glass-modal border-[#c8a84b]/35 p-8 space-y-6 text-center">
           <BarbachuLogo className="w-24 h-auto mx-auto drop-shadow-[0_0_24px_rgba(200,168,75,0.25)]" />
           <div className="space-y-1.5">
@@ -2140,37 +2325,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   : 'Administración · Catálogo y Personal'}
               </span>
             </h2>
-            <button
-              type="button"
-              onClick={() => setIsDeviceModalOpen(true)}
-              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[34px] ${
-                isOnline
-                  ? 'bg-[#122822] hover:bg-[#122822]/80 text-[#25d366] border-[#25d366]/30'
-                  : 'bg-[#e5a43b]/15 hover:bg-[#e5a43b]/25 text-[#eed889] border-[#e5a43b]/40'
-              }`}
-              title="Gestionar Conexión de Dispositivos y Estaciones"
-              aria-label="Conectividad de dispositivos y sincronización"
-            >
-              <span className="inline-flex shrink-0">
-                {isOnline ? <Cloud className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              </span>
-              <span className="hidden sm:inline">{isOnline ? 'SYNC CLOUD' : 'MODO OFFLINE'}</span>
-              <span className="px-1.5 py-0.5 rounded-full bg-black/35 text-[10px] font-mono tabular-nums">
-                {terminals.filter((t) => t.online).length || 1}
-              </span>
-            </button>
-            {pendingQueueCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setIsDeviceModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border bg-[#e5a43b]/15 hover:bg-[#e5a43b]/25 text-[#eed889] border-[#e5a43b]/45 transition-colors whitespace-nowrap shrink-0 min-h-[34px] tabular-nums"
-                title="Comandas pendientes en IndexedDB esperando sincronización"
-                aria-label={`${pendingQueueCount} comandas en cola offline`}
-              >
-                <CloudUpload className={`w-3.5 h-3.5 ${isFlushingQueue ? 'animate-pulse' : ''}`} />
-                <span>Cola ({pendingQueueCount})</span>
-              </button>
-            )}
+            <FirestoreSyncIndicator
+              status={firestoreSyncStatus}
+              activeTerminalsCount={terminals.filter((t) => t.online).length || 1}
+              inFlightLabels={firestoreInFlightLabels}
+              onOpenDetails={() => setIsDeviceModalOpen(true)}
+            />
             {digitalMenuOrders.length > 0 && (
               <button
                 type="button"
@@ -2241,6 +2401,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
         {/* View Switcher Container */}
         <div className="pos-content">
+          {secondaryInstanceBanner && (
+            <div className="mb-4">{secondaryInstanceBanner}</div>
+          )}
           {digitalMenuOrders.length > 0 && (
             <div className="mb-4 p-4 rounded-2xl bg-gradient-to-r from-[#c8a84b]/25 via-[#1e222b] to-[#16191f] border border-[#c8a84b]/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
               <div className="flex items-center gap-3 min-w-0">
@@ -4661,10 +4824,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         deviceId={deviceId}
         deviceConfig={state.deviceConfig}
         terminals={terminals}
-        lastSyncMs={lastSyncMs}
+        lastSyncMs={effectiveLastSyncMs}
         isAdmin={isFirebaseAdmin || isAdminRole}
         queuedOrderOps={queuedOps}
         isFlushingQueue={isFlushingQueue}
+        syncStatus={firestoreSyncStatus}
+        inFlightLabels={firestoreInFlightLabels}
         onFlushOfflineQueue={async () => {
           await flushOfflineQueue(true);
         }}
@@ -5493,6 +5658,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {secondaryInstanceBanner && (!employeeAuthenticated || isSessionLocked) && (
+        <div className="fixed top-3 inset-x-3 z-[70] max-w-4xl mx-auto">
+          {secondaryInstanceBanner}
         </div>
       )}
 

@@ -17,7 +17,7 @@ import {
   initializeFirestore,
   memoryLocalCache,
   persistentLocalCache,
-  persistentSingleTabManager,
+  persistentMultipleTabManager,
   terminate,
   type Firestore,
 } from 'firebase/firestore';
@@ -65,6 +65,30 @@ const configuredDatabaseId =
 
 let activeCacheMode: FirestoreCacheMode = readPersistedCacheMode();
 
+export function getFirestorePersistenceMode(): FirestoreCacheMode {
+  return activeCacheMode;
+}
+
+export function getFirestoreConnectionConfig() {
+  return {
+    projectId: firebaseConfig.projectId,
+    databaseId: configuredDatabaseId,
+    authDomain: firebaseConfig.authDomain,
+    usingEmulator: isFirebaseEmulatorActive,
+    emulatorAuthUrl: isFirebaseEmulatorActive
+      ? getViteEnv('VITE_FIREBASE_AUTH_EMULATOR_URL') || 'http://127.0.0.1:9099'
+      : null,
+    emulatorFirestoreHost: isFirebaseEmulatorActive
+      ? getViteEnv('VITE_FIRESTORE_EMULATOR_HOST') || '127.0.0.1'
+      : null,
+    emulatorFirestorePort: isFirebaseEmulatorActive
+      ? Number(getViteEnv('VITE_FIRESTORE_EMULATOR_PORT') || 8080)
+      : null,
+    persistenceMode: activeCacheMode,
+    tabManager: activeCacheMode === 'memory' ? 'memoryLocalCache' : 'persistentMultipleTabManager',
+  };
+}
+
 function createResilientFirestore(): Firestore {
   if (activeCacheMode === 'memory') {
     return initializeFirestore(
@@ -78,7 +102,7 @@ function createResilientFirestore(): Firestore {
       app,
       {
         localCache: persistentLocalCache({
-          tabManager: persistentSingleTabManager({ forceOwnership: true }),
+          tabManager: persistentMultipleTabManager(),
         }),
       },
       configuredDatabaseId

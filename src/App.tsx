@@ -2,7 +2,21 @@ import React, { useState, useEffect, Component, ErrorInfo, ReactNode, Suspense }
 import { MotionConfig } from 'framer-motion';
 import { OfflineIndicator } from './components/PwaControls';
 import { MenuView } from './components/MenuView';
-import { purgeFirestorePersistenceCache, recoverFromFirestoreInternalError } from './lib/firebase';
+import {
+  getFirestoreConnectionConfig,
+  getFirestorePersistenceMode,
+  purgeFirestorePersistenceCache,
+  recoverFromFirestoreInternalError,
+} from './lib/firebase';
+import {
+  getAppDiagnosticState,
+  logErrorBoundaryDiagnostics,
+  updateAppDiagnosticState,
+} from './utils/errorDiagnostics';
+import {
+  startPosTabCoordinator,
+  stopPosTabCoordinator,
+} from './utils/posTabCoordinator';
 import { isFirestoreInternalAssertionError } from './utils/firestoreRecovery';
 import { clearStaleSwAndCaches, isDynamicImportError, lazyWithRetry } from './utils/lazyWithRetry';
 
@@ -18,21 +32,36 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   error?: Error;
+  errorInfo?: ErrorInfo;
   resetting?: boolean;
+  diagnosticLoggedCount?: number;
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, resetting: false };
+    this.state = { hasError: false, resetting: false, diagnosticLoggedCount: 0 };
   }
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return { hasError: true, error };
   }
 
+  logDiagnosticReport = (error: Error, errorInfo?: ErrorInfo | null) => {
+    const connCfg = getFirestoreConnectionConfig();
+    logErrorBoundaryDiagnostics(error, errorInfo, {
+      ...getAppDiagnosticState(),
+      persistenceMode: getFirestorePersistenceMode(),
+      firestoreConnection: {
+        ...getAppDiagnosticState().firestoreConnection,
+        ...connCfg,
+      },
+    });
+  };
+
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('ErrorBoundary caught an error:', error, errorInfo);
+    this.setState({ errorInfo });
+    this.logDiagnosticReport(error, errorInfo);
     if (isFirestoreInternalAssertionError(error)) {
       void recoverFromFirestoreInternalError(error);
     }
@@ -166,6 +195,25 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                   Iniciar en Modo Seguro (sin caché local)
                 </button>
               )}
+              {this.state.error && (
+                <button
+                  type="button"
+                  disabled={this.state.resetting}
+                  onClick={() => {
+                    if (this.state.error) {
+                      this.logDiagnosticReport(this.state.error, this.state.errorInfo);
+                      this.setState((prev) => ({
+                        diagnosticLoggedCount: (prev.diagnosticLoggedCount || 0) + 1,
+                      }));
+                    }
+                  }}
+                  className="w-full py-2 px-4 rounded-xl border border-white/10 bg-transparent text-[#8b92a0] hover:text-[#f0e6d3] font-medium text-xs transition-colors disabled:opacity-60"
+                >
+                  {(this.state.diagnosticLoggedCount || 0) > 0
+                    ? 'Diagnóstico enviado a la consola ✓'
+                    : 'Registrar diagnóstico en consola'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -208,6 +256,20 @@ export const App: React.FC = () => {
     } else if (metaRobots) {
       metaRobots.remove();
     }
+
+    updateAppDiagnosticState({
+      appView: activeView,
+      persistenceMode: getFirestorePersistenceMode(),
+      firestoreConnection: getFirestoreConnectionConfig(),
+    });
+
+    if (activeView === 'pos') {
+      startPosTabCoordinator();
+      return () => {
+        stopPosTabCoordinator();
+      };
+    }
+    stopPosTabCoordinator();
   }, [activeView]);
 
   return (

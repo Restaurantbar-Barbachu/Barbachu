@@ -17,6 +17,7 @@ import {
   fsVerifyEmployeePinFromFirestore,
 } from '../lib/firestoreSync';
 import { sharedPinRateLimiter } from '../utils/pinSecurity';
+import { verifyRoleHasPosAccess } from '../utils/posAccessControl';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { BarbachuLogo } from './BarbachuLogo';
 
@@ -44,6 +45,7 @@ export function describeRoleCapabilities(
 ): string[] {
   if (role === 'admin') {
     return [
+      'Acceso al Sistema POS (acceso-pos)',
       'Resumen y Reportes',
       'Comandero y Mesas',
       'KDS Cocina/Barra',
@@ -53,7 +55,10 @@ export function describeRoleCapabilities(
       'Gestión de Empleados',
     ];
   }
-  const caps: string[] = [];
+  if (perms['acceso-pos'] === false) {
+    return ['Sin permiso "acceso-pos" (acceso restringido al POS)'];
+  }
+  const caps: string[] = ['Acceso al Sistema POS (acceso-pos)'];
   if (perms.canTakeOrders) caps.push('Comandero y Mesas');
   if (perms.canAccessKds || role === 'mesero') caps.push('Cocina & Barra (KDS)');
   if (perms.canCollectPayment) caps.push('Cobros en Caja');
@@ -175,6 +180,11 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
     return describeRoleCapabilities(selectedEmployee.role, rolePerms);
   }, [selectedEmployee, permissions]);
 
+  const selectedPosAccess = useMemo(() => {
+    if (!selectedEmployee) return { allowed: true as const };
+    return verifyRoleHasPosAccess(permissions, selectedEmployee.role);
+  }, [permissions, selectedEmployee]);
+
   const handleRefreshFromFirestore = async () => {
     if (refreshing) return;
     setRefreshing(true);
@@ -220,6 +230,11 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
         setPin('');
         setErrorMsg(null);
         onAuthenticated(res.user);
+      } else if (res.errorCode === 'NO_POS_ACCESS') {
+        setErrorMsg(
+          res.error || 'Tu rol registrado en Firestore no tiene permisos de "acceso-pos".'
+        );
+        setTimeout(() => setPin(''), 260);
       } else {
         const nextStatus = sharedPinRateLimiter.recordFailure(rlScope);
         if (nextStatus.blocked) {
@@ -374,6 +389,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
               ) : (
                 filteredUsers.map((emp) => {
                   const isSelected = selectedEmployee?.id === emp.id;
+                  const empPosAccess = verifyRoleHasPosAccess(permissions, emp.role);
                   return (
                     <button
                       key={emp.id}
@@ -387,6 +403,8 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                       className={`min-h-[68px] p-3.5 rounded-[18px] border text-left flex items-center gap-3 transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.985] ${
                         isSelected
                           ? 'bg-[#173c34]/80 border-[#c8a84b] shadow-[0_8px_24px_rgba(0,0,0,0.35)]'
+                          : !empPosAccess.allowed
+                          ? 'bg-white/[0.02] border-[#e05252]/30 hover:bg-white/[0.06] opacity-80'
                           : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08] hover:border-white/25'
                       }`}
                     >
@@ -402,7 +420,13 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-bold text-white truncate flex items-center justify-between gap-2">
                           <span className="truncate">{emp.name}</span>
-                          {isSelected && <CheckCircle2 className="w-4 h-4 text-[#25d366] shrink-0" />}
+                          {!empPosAccess.allowed ? (
+                            <span className="px-1.5 py-0.5 rounded-md bg-[#e05252]/15 border border-[#e05252]/30 text-[10px] font-semibold text-[#e05252] shrink-0">
+                              Sin acceso-pos
+                            </span>
+                          ) : (
+                            isSelected && <CheckCircle2 className="w-4 h-4 text-[#25d366] shrink-0" />
+                          )}
                         </div>
                         <div className="text-xs text-[rgba(240,230,211,0.65)] truncate mt-0.5">
                           {ROLE_LABELS[emp.role] || emp.role} · {emp.area || 'General'}
@@ -424,6 +448,11 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                 <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
                   {selectedCapabilities.join(' · ')}
                 </p>
+                {!selectedPosAccess.allowed && (
+                  <p className="text-xs font-semibold text-[#e05252] pt-0.5">
+                    Acceso POS bloqueado: el rol &ldquo;{ROLE_LABELS[selectedEmployee.role] || selectedEmployee.role}&rdquo; no tiene permiso &ldquo;acceso-pos&rdquo; en Firestore.
+                  </p>
+                )}
                 {selectedEmployee.mustChangePin && (
                   <p className="text-xs font-semibold text-[#f2a93b] pt-0.5">
                     PIN inicial activo — deberás configurar un PIN personal al ingresar.

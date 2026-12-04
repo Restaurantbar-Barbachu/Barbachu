@@ -123,6 +123,7 @@ export interface InventoryMovement {
 export type UserRole = 'admin' | 'caja' | 'mesero' | 'cocina';
 
 export interface RolePermissions {
+  'acceso-pos': boolean;
   canEditCatalog: boolean;
   canApplyDiscount: boolean;
   canCancelOrders: boolean;

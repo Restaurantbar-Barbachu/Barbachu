@@ -18,6 +18,7 @@ export const DEFAULT_USERS: PosUser[] = [
 
 export const DEFAULT_PERMISSIONS: Record<UserRole, RolePermissions> = {
   admin: {
+    'acceso-pos': true,
     canEditCatalog: true,
     canApplyDiscount: true,
     canCancelOrders: true,
@@ -29,6 +30,7 @@ export const DEFAULT_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canCollectPayment: true,
   },
   caja: {
+    'acceso-pos': true,
     canEditCatalog: false,
     canApplyDiscount: true,
     canCancelOrders: false,
@@ -40,6 +42,7 @@ export const DEFAULT_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canCollectPayment: true,
   },
   mesero: {
+    'acceso-pos': true,
     canEditCatalog: false,
     canApplyDiscount: false,
     canCancelOrders: false,
@@ -51,6 +54,7 @@ export const DEFAULT_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canCollectPayment: false,
   },
   cocina: {
+    'acceso-pos': true,
     canEditCatalog: false,
     canApplyDiscount: false,
     canCancelOrders: false,

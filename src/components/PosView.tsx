@@ -169,6 +169,7 @@ import {
 import { toLocalDateKey } from '../utils/dashboardMetrics';
 import { downloadCsvFile } from '../utils/csv';
 import { isValidFourDigitPin, isWeakDefaultPin, verifyPinSecret } from '../utils/pinSecurity';
+import { verifyRoleHasPosAccess } from '../utils/posAccessControl';
 import {
   buildCatalogHierarchy,
   filterCatalogProductsByHierarchy,
@@ -206,6 +207,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [workspaceAuthorized, setWorkspaceAuthorized] = useState<boolean>(true);
+  const [posAccessAllowed, setPosAccessAllowed] = useState<boolean>(true);
+  const [posAccessError, setPosAccessError] = useState<string | null>(null);
+  const [firebaseUserRole, setFirebaseUserRole] = useState<string | null>(null);
   const [isFirebaseAdmin, setIsFirebaseAdmin] = useState<boolean>(false);
   const [workspaceOwnerUid, setWorkspaceOwnerUid] = useState<string>('');
   const [cloudBooting, setCloudBooting] = useState<boolean>(false);
@@ -362,6 +366,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       if (!user) {
         setIsFirebaseAdmin(false);
         setWorkspaceAuthorized(true);
+        setPosAccessAllowed(true);
+        setPosAccessError(null);
+        setFirebaseUserRole(null);
         setEmployeeAuthenticated(false);
         setIsSessionLocked(false);
         setPinPadMode(null);
@@ -423,9 +430,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         if (!active) return;
         setIsFirebaseAdmin(res.isAdmin);
         setWorkspaceAuthorized(res.authorized);
+        setPosAccessAllowed(res.posAccessAllowed);
+        setPosAccessError(res.posAccessError || null);
+        setFirebaseUserRole(res.userRole || null);
         setWorkspaceOwnerUid(res.workspaceOwnerUid || activeUser.uid);
 
-        if (!res.authorized) {
+        if (!res.authorized || !res.posAccessAllowed) {
           setCloudBooting(false);
           return;
         }
@@ -627,6 +637,20 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const activePerms = useMemo(() => {
     return state.permissions?.[activeRole] || DEFAULT_PERMISSIONS[activeRole] || DEFAULT_PERMISSIONS.mesero;
   }, [state.permissions, activeRole]);
+
+  useEffect(() => {
+    if (!employeeAuthenticated) return;
+    const accessCheck = verifyRoleHasPosAccess(state.permissions, activeRole);
+    if (!accessCheck.allowed) {
+      setEmployeeAuthenticated(false);
+      setIsSessionLocked(false);
+      setPinPadMode(null);
+      notify(
+        accessCheck.reason || 'El permiso "acceso-pos" fue revocado para tu rol en Firestore.',
+        'error'
+      );
+    }
+  }, [employeeAuthenticated, state.permissions, activeRole, notify]);
 
   const isAdminRole = activeRole === 'admin';
   const canViewPos = isAdminRole || activePerms.canTakeOrders;
@@ -1836,6 +1860,57 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           </p>
           <p className="text-xs text-[#e8d090]">
             Solicita al administrador (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>) agregar tu correo en <i>Administración → Gestión de Empleados</i>.
+          </p>
+          <div className="space-y-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => void handleGoogleSignOut()}
+              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs transition-[transform,background-color] duration-150"
+            >
+              Cambiar cuenta de Google
+            </button>
+            {onSwitchToMenu && (
+              <button
+                type="button"
+                onClick={onSwitchToMenu}
+                className="w-full min-h-[44px] py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] text-white border border-white/10 text-xs font-semibold transition-[transform,background-color] duration-150 inline-flex items-center justify-center gap-2"
+              >
+                <BookOpen className="w-4 h-4" /> Ir al Menú Digital Público
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Firestore role lacks 'acceso-pos' permission gate
+  if (!posAccessAllowed) {
+    return (
+      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6">
+        <div className="max-w-md w-full ios-glass-modal border-[#e05252]/40 p-8 space-y-5 text-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#e05252]/20 text-[#e05252] flex items-center justify-center">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h2 className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
+            Acceso al Sistema POS Restringido
+          </h2>
+          <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
+            Iniciaste sesión como <strong className="text-white">{firebaseUser.email}</strong>
+            {firebaseUserRole ? (
+              <>
+                {' '}con el rol registrado <strong className="text-[#e8d090] uppercase">{firebaseUserRole}</strong>
+              </>
+            ) : null}
+            , pero este rol no cuenta con el permiso <strong className="text-white">acceso-pos</strong> habilitado en Firestore.
+          </p>
+          {posAccessError && (
+            <p className="text-xs text-[#e05252] bg-[#e05252]/10 border border-[#e05252]/30 rounded-2xl px-3.5 py-2.5">
+              {posAccessError}
+            </p>
+          )}
+          <p className="text-xs text-[#e8d090]">
+            Solicita al administrador (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>) habilitar <i>acceso-pos</i> para tu rol en <i>Administración → Matriz de Permisos</i>.
           </p>
           <div className="space-y-2.5 pt-2">
             <button
@@ -4210,6 +4285,18 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           onSwitchToMenu={!employeeAuthenticated ? onSwitchToMenu : undefined}
           onSignOutGoogle={!employeeAuthenticated ? () => void handleGoogleSignOut() : undefined}
           onAuthenticated={(verifiedUser) => {
+            const accessCheck = verifyRoleHasPosAccess(
+              state.permissions || DEFAULT_PERMISSIONS,
+              verifiedUser.role
+            );
+            if (!accessCheck.allowed) {
+              notify(
+                accessCheck.reason ||
+                  `El rol "${verifiedUser.role}" no tiene permisos de "acceso-pos" en Firestore.`,
+                'error'
+              );
+              return;
+            }
             const rolePerms =
               state.permissions?.[verifiedUser.role] ||
               DEFAULT_PERMISSIONS[verifiedUser.role] ||

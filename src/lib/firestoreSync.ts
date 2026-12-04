@@ -76,6 +76,11 @@ import {
   buildFullInventoryDocPayload,
   needsInventorySchemaRepair,
 } from '../utils/inventoryFirestore';
+import {
+  isLegacyPermissionsWithoutPosAccess,
+  normalizePermissionsMatrix,
+  verifyRoleHasPosAccess,
+} from '../utils/posAccessControl';
 
 export interface PaginatedResult<T> {
   items: T[];
@@ -406,22 +411,19 @@ function mapAuditDoc(d: QueryDocumentSnapshot<DocumentData>): AuditLogEntry {
   };
 }
 
-const bootstrapInFlightByUid = new Map<
-  string,
-  Promise<{
-    isAdmin: boolean;
-    authorized: boolean;
-    seeded: boolean;
-    workspaceOwnerUid: string;
-  }>
->();
-
-export async function bootstrapWorkspace(user: User): Promise<{
+export interface BootstrapWorkspaceResult {
   isAdmin: boolean;
   authorized: boolean;
+  posAccessAllowed: boolean;
+  posAccessError?: string;
+  userRole?: string;
   seeded: boolean;
   workspaceOwnerUid: string;
-}> {
+}
+
+const bootstrapInFlightByUid = new Map<string, Promise<BootstrapWorkspaceResult>>();
+
+export async function bootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResult> {
   const existing = bootstrapInFlightByUid.get(user.uid);
   if (existing) return existing;
 
@@ -432,32 +434,34 @@ export async function bootstrapWorkspace(user: User): Promise<{
   return task;
 }
 
-async function runBootstrapWorkspace(user: User): Promise<{
-  isAdmin: boolean;
-  authorized: boolean;
-  seeded: boolean;
-  workspaceOwnerUid: string;
-}> {
+async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResult> {
   const email = (user.email || '').toLowerCase();
   const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
 
-  // 1. Ensure /users/{uid} profile exists atomically
+  // 1. Ensure /users/{uid} profile exists atomically and capture registered role
   const userPath = `users/${user.uid}`;
+  let registeredUserRole = isBootstrapAdmin ? 'admin' : 'mesero';
   try {
     const userRef = doc(db, 'users', user.uid);
-    await runTransaction(db, async (tx) => {
+    registeredUserRole = await runTransaction(db, async (tx) => {
       const userSnap = await tx.get(userRef);
       if (!userSnap.exists()) {
+        const defaultRole = isBootstrapAdmin ? 'admin' : 'mesero';
         tx.set(userRef, {
           uid: sanitizeFirestoreId(user.uid, 'usr'),
           email: boundStr(email, 180),
           displayName: boundStr(user.displayName || email.split('@')[0] || 'Operador', 120),
-          role: isBootstrapAdmin ? 'admin' : 'mesero',
+          role: defaultRole,
           area: isBootstrapAdmin ? 'Gerencia General' : 'Operación POS',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        return defaultRole;
       }
+      const existingRole = userSnap.data()?.role;
+      return typeof existingRole === 'string' && existingRole.trim()
+        ? existingRole.trim().toLowerCase()
+        : '';
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, userPath);
@@ -510,10 +514,17 @@ async function runBootstrapWorkspace(user: User): Promise<{
           alreadyExists: true,
           ownerUid: typeof cfgData.ownerUid === 'string' && cfgData.ownerUid ? cfgData.ownerUid : user.uid,
           authorizedEmails: Array.isArray(cfgData.authorizedEmails) ? (cfgData.authorizedEmails as string[]) : [],
+          permissions: cfgData.permissions,
         };
       }
       if (!isAdmin) {
-        return { alreadyExists: false, ownerUid: user.uid, denied: true, authorizedEmails: [] as string[] };
+        return {
+          alreadyExists: false,
+          ownerUid: user.uid,
+          denied: true,
+          authorizedEmails: [] as string[],
+          permissions: null as unknown,
+        };
       }
 
       tx.set(configRef, {
@@ -533,11 +544,27 @@ async function runBootstrapWorkspace(user: User): Promise<{
         ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
         updatedAt: serverTimestamp(),
       });
-      return { alreadyExists: false, ownerUid: user.uid, denied: false, authorizedEmails: emails };
+      return {
+        alreadyExists: false,
+        ownerUid: user.uid,
+        denied: false,
+        authorizedEmails: emails,
+        permissions: DEFAULT_PERMISSIONS,
+      };
     });
 
     workspaceOwnerUid = configResult.ownerUid;
     if (configResult.alreadyExists) {
+      let effectivePermissions = configResult.permissions;
+      if ((isAdmin || isBootstrapAdmin) && isLegacyPermissionsWithoutPosAccess(effectivePermissions)) {
+        const migratedPermissions = normalizePermissionsMatrix(effectivePermissions, DEFAULT_PERMISSIONS);
+        effectivePermissions = migratedPermissions;
+        void updateDoc(configRef, {
+          permissions: migratedPermissions,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }
+
       if (isAdmin || isBootstrapAdmin) {
         void reconcileMissingAuthorizedEmails(configResult.authorizedEmails, {
           callerUid: user.uid,
@@ -545,10 +572,48 @@ async function runBootstrapWorkspace(user: User): Promise<{
           isBootstrapAdmin,
         });
       }
-      return { isAdmin, authorized: true, seeded: false, workspaceOwnerUid };
+
+      const emailAuthorized =
+        isAdmin ||
+        isBootstrapAdmin ||
+        configResult.authorizedEmails.some(
+          (em) => typeof em === 'string' && em.trim().toLowerCase() === email
+        );
+
+      if (!emailAuthorized) {
+        return {
+          isAdmin: false,
+          authorized: false,
+          posAccessAllowed: false,
+          userRole: registeredUserRole,
+          seeded: false,
+          workspaceOwnerUid,
+        };
+      }
+
+      const posAccess = isBootstrapAdmin
+        ? { allowed: true, role: 'admin' }
+        : verifyRoleHasPosAccess(effectivePermissions, registeredUserRole);
+
+      return {
+        isAdmin,
+        authorized: true,
+        posAccessAllowed: posAccess.allowed,
+        posAccessError: posAccess.allowed ? undefined : posAccess.reason,
+        userRole: registeredUserRole,
+        seeded: false,
+        workspaceOwnerUid,
+      };
     }
     if (configResult.denied || !isAdmin) {
-      return { isAdmin: false, authorized: false, seeded: false, workspaceOwnerUid };
+      return {
+        isAdmin: false,
+        authorized: false,
+        posAccessAllowed: false,
+        userRole: registeredUserRole,
+        seeded: false,
+        workspaceOwnerUid,
+      };
     }
 
     // Seed 199 products in bounded batch if empty
@@ -645,12 +710,26 @@ async function runBootstrapWorkspace(user: User): Promise<{
   } catch (error) {
     const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
     if (!isAdmin && (msg.includes('permission') || msg.includes('insufficient'))) {
-      return { isAdmin: false, authorized: false, seeded: false, workspaceOwnerUid };
+      return {
+        isAdmin: false,
+        authorized: false,
+        posAccessAllowed: false,
+        userRole: registeredUserRole,
+        seeded: false,
+        workspaceOwnerUid,
+      };
     }
     handleFirestoreError(error, OperationType.WRITE, configPath);
   }
 
-  return { isAdmin, authorized: isAdmin || seeded, seeded, workspaceOwnerUid };
+  return {
+    isAdmin,
+    authorized: isAdmin || seeded,
+    posAccessAllowed: isAdmin || seeded,
+    userRole: registeredUserRole,
+    seeded,
+    workspaceOwnerUid,
+  };
 }
 
 export interface WorkspaceCallbacks {
@@ -739,7 +818,7 @@ export function subscribePosWorkspace(
           },
           nextOrderNumber: Number(d.nextOrderNumber) || 1,
           nextReceiptNumber: Number(d.nextReceiptNumber) || 1,
-          permissions: (d.permissions as Record<UserRole, RolePermissions>) || DEFAULT_PERMISSIONS,
+          permissions: normalizePermissionsMatrix(d.permissions, DEFAULT_PERMISSIONS),
           authorizedEmails: Array.isArray(d.authorizedEmails) ? d.authorizedEmails : [BOOTSTRAPPED_ADMIN_EMAIL],
           ownerUid: String(d.ownerUid || user.uid),
         });
@@ -2503,7 +2582,7 @@ function buildSanitizedPosConfigDoc(
   const tipSource = overrides.suggestedTipPct !== undefined ? overrides.suggestedTipPct : existing.suggestedTipPct;
   const lockSource = overrides.autoLockMinutes !== undefined ? overrides.autoLockMinutes : existing.autoLockMinutes;
   const rawPerms = overrides.permissions ?? (existing.permissions as Record<UserRole, RolePermissions> | undefined);
-  const safePerms = rawPerms && typeof rawPerms === 'object' ? rawPerms : DEFAULT_PERMISSIONS;
+  const safePerms = normalizePermissionsMatrix(rawPerms, DEFAULT_PERMISSIONS);
   const emailsSource = overrides.authorizedEmails ?? (Array.isArray(existing.authorizedEmails) ? existing.authorizedEmails : []);
 
   return {
@@ -3118,29 +3197,141 @@ export async function fsFetchStaffUsersSnapshot(user: User, _isAdmin: boolean): 
   }
 }
 
+export type EmployeePinVerifyErrorCode = 'INVALID_PIN' | 'NO_POS_ACCESS' | 'NOT_FOUND' | 'NETWORK';
+
+async function fetchFirestoreRolePermissions(): Promise<unknown | null> {
+  const cfgRef = doc(db, 'pos_config', 'main');
+  try {
+    const snap = await getDocFromServer(cfgRef);
+    return snap.exists() ? (snap.data()?.permissions ?? null) : null;
+  } catch {
+    try {
+      const snap = await getDoc(cfgRef);
+      return snap.exists() ? (snap.data()?.permissions ?? null) : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+async function fetchFirestoreUserRoleIfNonAdmin(user: User): Promise<{ isAdmin: boolean; role: string | null }> {
+  const email = (user.email || '').toLowerCase();
+  if (user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL) {
+    return { isAdmin: true, role: 'admin' };
+  }
+  try {
+    const adminSnap = await getDocFromServer(doc(db, 'admins', user.uid));
+    if (adminSnap.exists()) return { isAdmin: true, role: 'admin' };
+  } catch {
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+      if (adminSnap.exists()) return { isAdmin: true, role: 'admin' };
+    } catch {
+      // Proceed to /users/{uid} lookup
+    }
+  }
+
+  const userRef = doc(db, 'users', user.uid);
+  try {
+    const userSnap = await getDocFromServer(userRef);
+    if (!userSnap.exists()) return { isAdmin: false, role: null };
+    const r = userSnap.data()?.role;
+    return { isAdmin: false, role: typeof r === 'string' && r.trim() ? r.trim().toLowerCase() : null };
+  } catch {
+    try {
+      const userSnap = await getDoc(userRef);
+      if (!userSnap.exists()) return { isAdmin: false, role: null };
+      const r = userSnap.data()?.role;
+      return { isAdmin: false, role: typeof r === 'string' && r.trim() ? r.trim().toLowerCase() : null };
+    } catch {
+      return { isAdmin: false, role: null };
+    }
+  }
+}
+
+async function verifyFirestorePosAccessForSession(
+  user: User,
+  staffRole: string,
+  staffName: string,
+  authorizedEmails: string[]
+): Promise<{ allowed: boolean; error?: string }> {
+  const fsPermissions = await fetchFirestoreRolePermissions();
+  const userIdentity = await fetchFirestoreUserRoleIfNonAdmin(user);
+
+  if (!userIdentity.isAdmin) {
+    const sessionAccess = verifyRoleHasPosAccess(fsPermissions, userIdentity.role);
+    if (!sessionAccess.allowed) {
+      const deniedMsg =
+        sessionAccess.reason ||
+        'Acceso denegado: la cuenta de usuario en Firestore no tiene permisos de "acceso-pos".';
+      const auditEntry: AuditLogEntry = {
+        id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        at: new Date().toISOString(),
+        user: user.email || staffName,
+        action: 'Acceso POS denegado (sin acceso-pos)',
+        detail: `Cuenta ${user.email || user.uid} (rol: ${userIdentity.role || 'sin rol'}) bloqueada por falta de permiso "acceso-pos"`,
+      };
+      void fsRecordAudit(auditEntry, user, authorizedEmails).catch(() => undefined);
+      return { allowed: false, error: deniedMsg };
+    }
+  }
+
+  const staffAccess = verifyRoleHasPosAccess(fsPermissions, staffRole);
+  if (!staffAccess.allowed) {
+    const deniedMsg =
+      staffAccess.reason ||
+      `Acceso denegado: el rol "${staffRole}" registrado en Firestore no tiene permisos de "acceso-pos".`;
+    const auditEntry: AuditLogEntry = {
+      id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      at: new Date().toISOString(),
+      user: staffName,
+      action: 'Acceso POS denegado (sin acceso-pos)',
+      detail: `${staffName} (rol: ${staffRole}) intentó ingresar sin permiso "acceso-pos"`,
+    };
+    void fsRecordAudit(auditEntry, user, authorizedEmails).catch(() => undefined);
+    return { allowed: false, error: deniedMsg };
+  }
+
+  return { allowed: true };
+}
+
 export async function fsVerifyEmployeePinFromFirestore(
   staffId: string,
   enteredPin: string,
   user: User,
   authorizedEmails: string[],
   fallbackUsers?: PosUser[]
-): Promise<{ ok: boolean; user?: PosUser; error?: string }> {
+): Promise<{ ok: boolean; user?: PosUser; error?: string; errorCode?: EmployeePinVerifyErrorCode }> {
   const cleanPin = String(enteredPin || '').trim();
   if (!isValidFourDigitPin(cleanPin)) {
-    return { ok: false, error: 'El PIN debe tener 4 dígitos numéricos.' };
+    return { ok: false, errorCode: 'INVALID_PIN', error: 'El PIN debe tener 4 dígitos numéricos.' };
   }
 
   const cleanStaffId = sanitizeFirestoreId(staffId, 'usr');
   const staffRef = doc(db, 'staff_users', cleanStaffId);
 
-  const fallbackVerify = async (): Promise<{ ok: boolean; user?: PosUser; error?: string } | null> => {
+  const fallbackVerify = async (): Promise<{
+    ok: boolean;
+    user?: PosUser;
+    error?: string;
+    errorCode?: EmployeePinVerifyErrorCode;
+  } | null> => {
     const candidate = (fallbackUsers || []).find(
       (u) => u.id === staffId || sanitizeFirestoreId(u.id, 'usr') === cleanStaffId
     );
     if (!candidate) return null;
     const valid = await verifyPinSecret(cleanPin, candidate.pinHash, candidate.pin);
     if (!valid) {
-      return { ok: false, error: 'PIN incorrecto. Verifica tus 4 dígitos.' };
+      return { ok: false, errorCode: 'INVALID_PIN', error: 'PIN incorrecto. Verifica tus 4 dígitos.' };
+    }
+    const accessCheck = await verifyFirestorePosAccessForSession(
+      user,
+      candidate.role,
+      candidate.name,
+      authorizedEmails
+    );
+    if (!accessCheck.allowed) {
+      return { ok: false, errorCode: 'NO_POS_ACCESS', error: accessCheck.error };
     }
     return {
       ok: true,
@@ -3181,6 +3372,7 @@ export async function fsVerifyEmployeePinFromFirestore(
       }
       return {
         ok: false,
+        errorCode: snap === null ? 'NETWORK' : 'NOT_FOUND',
         error: snap === null ? 'No se pudo consultar el empleado en Firestore.' : 'Empleado no encontrado en Firestore.',
       };
     }
@@ -3192,13 +3384,28 @@ export async function fsVerifyEmployeePinFromFirestore(
       typeof data.pin === 'string' ? data.pin : undefined
     );
     if (!valid) {
-      return { ok: false, error: 'PIN incorrecto. Verifica tus 4 dígitos.' };
+      return { ok: false, errorCode: 'INVALID_PIN', error: 'PIN incorrecto. Verifica tus 4 dígitos.' };
     }
 
     const verifiedUser: PosUser = {
       ...mapStaffDocToPosUser(snap.id, data),
       mustChangePin: Boolean(data.mustChangePin || isWeakDefaultPin(cleanPin)),
     };
+
+    // Additional verification: ensure registered role in Firestore has 'acceso-pos' permission
+    const accessCheck = await verifyFirestorePosAccessForSession(
+      user,
+      verifiedUser.role,
+      verifiedUser.name,
+      authorizedEmails
+    );
+    if (!accessCheck.allowed) {
+      return {
+        ok: false,
+        errorCode: 'NO_POS_ACCESS',
+        error: accessCheck.error,
+      };
+    }
 
     const auditEntry: AuditLogEntry = {
       id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -3216,7 +3423,7 @@ export async function fsVerifyEmployeePinFromFirestore(
     const fallbackRes = await fallbackVerify();
     if (fallbackRes) return fallbackRes;
     console.warn('fsVerifyEmployeePinFromFirestore error:', error);
-    return { ok: false, error: 'No se pudo verificar el PIN con Firestore.' };
+    return { ok: false, errorCode: 'NETWORK', error: 'No se pudo verificar el PIN con Firestore.' };
   }
 }
 
@@ -3236,6 +3443,11 @@ export async function fsVerifyAnyAdminPinFromFirestore(
     for (const adm of admins) {
       const valid = await verifyPinSecret(cleanPin, adm.pinHash, adm.pin);
       if (valid) {
+        const fsPermissions = await fetchFirestoreRolePermissions();
+        const adminAccess = verifyRoleHasPosAccess(fsPermissions, 'admin');
+        if (!adminAccess.allowed) {
+          return { ok: false, error: adminAccess.reason };
+        }
         return {
           ok: true,
           user: {
@@ -3294,6 +3506,11 @@ export async function fsVerifyAnyAdminPinFromFirestore(
           role: 'admin',
           mustChangePin: Boolean(data.mustChangePin || isWeakDefaultPin(cleanPin)),
         };
+        const fsPermissions = await fetchFirestoreRolePermissions();
+        const adminAccess = verifyRoleHasPosAccess(fsPermissions, 'admin');
+        if (!adminAccess.allowed) {
+          return { ok: false, error: adminAccess.reason };
+        }
         const auditEntry: AuditLogEntry = {
           id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           at: new Date().toISOString(),

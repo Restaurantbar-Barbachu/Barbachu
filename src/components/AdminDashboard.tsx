@@ -63,6 +63,7 @@ import {
 import { BarbachuLogo } from './BarbachuLogo';
 import { IosPinPadModal } from './IosPinPadModal';
 import { ModifierScopePicker } from './ModifierScopePicker';
+import { verifyRoleHasPosAccess } from '../utils/posAccessControl';
 import { downloadCsvFile } from '../utils/csv';
 import {
   formatModifierScopeSummary,
@@ -934,6 +935,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('Solo un Administrador puede modificar permisos.');
       return;
     }
+    if (role === 'admin' && permKey === 'acceso-pos') {
+      notify('El rol Administrador siempre debe conservar el permiso acceso-pos.');
+      return;
+    }
     const current = state.permissions?.[role]?.[permKey] ?? false;
     const updatedRolePerms = {
       ...(state.permissions?.[role] || {}),
@@ -1793,6 +1798,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          const accessCheck = verifyRoleHasPosAccess(state.permissions, u.role);
+                          if (!accessCheck.allowed) {
+                            notify(
+                              accessCheck.reason ||
+                                `El rol "${u.role}" no tiene permisos de "acceso-pos" en Firestore.`
+                            );
+                            return;
+                          }
                           setState((prev) => ({ ...prev, activeUser: u }));
                           notify(`Sesión cambiada a: ${u.name}`);
                         }}
@@ -1919,6 +1932,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
                 {[
+                  { key: 'acceso-pos', label: 'Acceso al sistema POS (acceso-pos)' },
                   { key: 'canTakeOrders', label: 'Tomar comandas y agregar productos en TPV' },
                   { key: 'canCollectPayment', label: 'Cobrar cuentas y registrar formas de pago' },
                   { key: 'canCashShiftCut', label: 'Realizar corte de caja Z y movimientos de efectivo' },

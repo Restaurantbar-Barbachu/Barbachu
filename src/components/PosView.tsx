@@ -77,11 +77,13 @@ import {
 import { IosPinPadModal } from './IosPinPadModal';
 import { DeviceSyncModal } from './DeviceSyncModal';
 import { FirestoreSyncIndicator } from './FirestoreSyncIndicator';
+import { FirestoreHealthBanner } from './FirestoreHealthBanner';
 import { PushNotificationsModal } from './PushNotificationsModal';
 import { PWAInstallButton } from './PwaControls';
 import { SwipeToDeleteRow } from './SwipeToDeleteRow';
 import { useOnlineStatus } from '../hooks/usePwaStatus';
 import { useFirestoreSyncStatus } from '../hooks/useFirestoreSyncStatus';
+import { useFirestoreHealth } from '../hooks/useFirestoreHealth';
 import { useOrderPushNotifications } from '../hooks/useOrderPushNotifications';
 import {
   useModifiers,
@@ -775,6 +777,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     lastSyncMs,
     offlineQueueCountOverride: pendingQueueCount,
     hasFatalError: Boolean(syncError),
+  });
+
+  const firestoreHealth = useFirestoreHealth({
+    enabled: authReady && Boolean(firebaseUser) && workspaceAuthorized,
   });
 
   useEffect(() => {
@@ -1944,9 +1950,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   // Auth loading state
   if (!authReady || cloudBooting) {
     return (
-      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
         {secondaryInstanceBanner && (
-          <div className="fixed top-3 inset-x-3 z-[70] max-w-3xl mx-auto">
+          <div className="w-full max-w-3xl mx-auto">
             {secondaryInstanceBanner}
           </div>
         )}
@@ -1963,13 +1969,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   // Google Sign-In Gate for Production Multi-Device POS
   if (!firebaseUser) {
     return (
-      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
         {secondaryInstanceBanner && (
-          <div className="fixed top-3 inset-x-3 z-[70] max-w-3xl mx-auto">
+          <div className="w-full max-w-3xl mx-auto">
             {secondaryInstanceBanner}
           </div>
         )}
-        <div className="max-w-md w-full ios-glass-modal border-[#c8a84b]/35 p-8 space-y-6 text-center">
+        <div className="max-w-md w-full ios-glass-modal border-[#c8a84b]/35 p-6 sm:p-8 space-y-6 text-center">
           <BarbachuLogo className="w-24 h-auto mx-auto drop-shadow-[0_0_24px_rgba(200,168,75,0.25)]" />
           <div className="space-y-1.5">
             <h1 className="font-serif font-bold text-3xl text-white tracking-[-0.02em]">BARBACHU POS</h1>
@@ -2295,34 +2301,34 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       <main className="pos-main">
         {/* Top Operational Bar */}
         <header className="pos-topbar">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setIsNavDrawerOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white transition-colors shrink-0"
+              className="lg:hidden min-w-[40px] min-h-[40px] p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white transition-colors shrink-0 flex items-center justify-center"
               aria-label="Abrir menú de navegación"
             >
               <Menu className="w-5 h-5 text-[#c8a84b]" />
             </button>
-            <h2 className="truncate">
+            <h2 className="truncate text-sm sm:text-lg min-w-0">
               <span>
                 {view === 'dashboard'
                   ? 'Resumen Operativo'
                   : view === 'pos'
                   ? 'Punto de Venta · Comandas'
                   : view === 'tables'
-                  ? 'Salón & Barra · Estado de Ubicaciones'
+                  ? 'Salón & Barra · Ubicaciones'
                   : view === 'kitchen'
-                  ? 'Comandero de Cocina & Barra (KDS)'
+                  ? 'Cocina & Barra (KDS)'
                   : view === 'cash'
-                  ? 'Control de Caja & Movimientos'
+                  ? 'Control de Caja'
                   : view === 'history'
-                  ? 'Historial de Pedidos · Tickets Pasados'
+                  ? 'Historial de Pedidos'
                   : view === 'inventory'
-                  ? 'Inventario de Insumos SoftRestaurant'
+                  ? 'Inventario de Insumos'
                   : view === 'reports'
-                  ? 'Reportes & Estadísticas de Ventas'
-                  : 'Administración · Catálogo y Personal'}
+                  ? 'Reportes de Ventas'
+                  : 'Administración'}
               </span>
             </h2>
             <FirestoreSyncIndicator
@@ -2335,18 +2341,19 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <button
                 type="button"
                 onClick={() => setIsMenuOrdersModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] border-[#e8d090] transition-colors whitespace-nowrap shrink-0 min-h-[34px] tabular-nums shadow-md"
+                className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-bold border bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] border-[#e8d090] transition-colors whitespace-nowrap shrink-0 min-h-[36px] tabular-nums shadow-md"
                 title="Pedidos nuevos entrantes desde el Menú Digital"
                 aria-label={`${digitalMenuOrders.length} pedidos nuevos del menú digital`}
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Menú ({digitalMenuOrders.length})</span>
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Menú</span>
+                <span>({digitalMenuOrders.length})</span>
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <span className="hidden md:inline-block text-xs font-mono tabular-nums text-[#9da5b4]">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <span className="hidden xl:inline-block text-xs font-mono tabular-nums text-[#9da5b4]">
               {new Date(nowMs).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
             </span>
             <button
@@ -2354,7 +2361,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               onClick={() => setIsPushModalOpen(true)}
               aria-label="Configurar notificaciones push de pedidos"
               title="Alertas push del Service Worker para nuevos pedidos"
-              className={`min-h-[44px] px-2.5 sm:px-3 py-1.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] sm:min-h-[44px] min-w-[40px] px-2 sm:px-3 py-1.5 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 isNotificationsActive
                   ? 'bg-[#122822] hover:bg-[#173c34] border-[#25d366]/40 text-[#25d366]'
                   : 'bg-[#1e222b]/90 hover:border-[#c8a84b]/60 border-white/10 text-[#e8d090]'
@@ -2365,42 +2372,34 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               </span>
               <span className="hidden lg:inline">{isNotificationsActive ? 'Alertas ON' : 'Alertas'}</span>
             </button>
-            {onSwitchToMenu && (
-              <button
-                type="button"
-                onClick={onSwitchToMenu}
-                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-[#d4af37]/50 text-[#eed889] bg-[#1e222b] text-xs font-bold hover:bg-[#d4af37]/20 transition-colors sm:hidden inline-flex items-center gap-1.5"
-              >
-                <BookOpen className="w-3.5 h-3.5" /> Menú
-              </button>
-            )}
             <button
               type="button"
               onClick={handleLockSession}
               aria-label="Bloquear pantalla"
-              className="min-h-[44px] px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-[#eed889] hover:border-[#d4af37]/60 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[40px] sm:min-h-[44px] min-w-[40px] px-2 sm:px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-[#eed889] hover:border-[#d4af37]/60 inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
               title="Bloquear pantalla con PIN"
             >
-              <Lock className="w-3.5 h-3.5" />
+              <Lock className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden lg:inline">Bloquear</span>
             </button>
             <button
               type="button"
               onClick={handleOpenUserSwitcher}
-              className="min-h-[44px] flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-white hover:border-[#d4af37]/60 transition-colors"
+              className="min-h-[40px] sm:min-h-[44px] flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-white hover:border-[#d4af37]/60 transition-colors shrink-0"
               title="Cambiar usuario activo con PIN"
             >
-              <span className="w-6 h-6 rounded-full bg-[#173c34] text-[#eed889] text-xs font-bold flex items-center justify-center">
+              <span className="w-6 h-6 rounded-full bg-[#173c34] text-[#eed889] text-xs font-bold flex items-center justify-center shrink-0">
                 {state.activeUser.avatar}
               </span>
-              <span className="hidden sm:inline">{state.activeUser.name.split(' ')[0]}</span>
-              <ArrowRightLeft className="w-3 h-3 text-[#d4af37]" />
+              <span className="hidden md:inline truncate max-w-[90px]">{state.activeUser.name.split(' ')[0]}</span>
+              <ArrowRightLeft className="w-3 h-3 text-[#d4af37] shrink-0" />
             </button>
           </div>
         </header>
 
         {/* View Switcher Container */}
         <div className="pos-content">
+          <FirestoreHealthBanner health={firestoreHealth} className="mb-4" />
           {secondaryInstanceBanner && (
             <div className="mb-4">{secondaryInstanceBanner}</div>
           )}
@@ -3141,7 +3140,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 {/* Order builder / Sticky Cart sidebar */}
                 <div
                   id="pos-comanda-panel"
-                  className="xl:col-span-4 xl:sticky xl:top-20 p-5 ios-glass-card space-y-4 min-w-0"
+                  className="xl:col-span-4 xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto p-4 sm:p-5 ios-glass-card space-y-4 min-w-0"
                 >
                   <div className="flex items-center justify-between pb-3 border-b border-white/10">
                     <div>
@@ -3653,7 +3652,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
               {/* Mobile / Tablet Floating Comanda Summary Bar */}
               {cart.length > 0 && (
-                <div className="xl:hidden fixed bottom-[70px] left-3 right-3 z-40 ios-glass-modal px-4 py-2.5 flex items-center justify-between gap-3 border-[#c8a84b]/45">
+                <div className="xl:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-5 left-3 right-3 lg:left-[284px] lg:right-6 z-40 ios-glass-modal px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 border-[#c8a84b]/45">
                   <div className="min-w-0 tabular-nums">
                     <div className="text-xs font-bold text-white truncate">
                       {cart.reduce((s, i) => s + i.qty, 0)} art. · {locationLabel(currentService, currentTable)}
@@ -3668,7 +3667,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onClick={() => {
                         document.getElementById('pos-comanda-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                       }}
-                      className="min-h-[40px] px-3 py-1.5 rounded-2xl bg-white/[0.08] text-white text-xs font-semibold"
+                      className="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-2xl bg-white/[0.08] text-white text-xs font-semibold whitespace-nowrap"
                     >
                       Ver Comanda
                     </button>
@@ -3676,7 +3675,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       type="button"
                       disabled={isOrderMutating}
                       onClick={() => void handleSendOrder()}
-                      className="min-h-[40px] px-4 py-1.5 rounded-2xl bg-[#25d366] text-[#0a0a0b] text-xs font-bold disabled:opacity-50"
+                      className="min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-2xl bg-[#25d366] text-[#0a0a0b] text-xs font-bold disabled:opacity-50 whitespace-nowrap"
                     >
                       {isOrderMutating ? 'Confirmando...' : 'Enviar'}
                     </button>
@@ -5662,7 +5661,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       )}
 
       {secondaryInstanceBanner && (!employeeAuthenticated || isSessionLocked) && (
-        <div className="fixed top-3 inset-x-3 z-[70] max-w-4xl mx-auto">
+        <div className="fixed top-[calc(12px+env(safe-area-inset-top,0px))] inset-x-3 z-[70] max-w-4xl mx-auto pointer-events-auto">
           {secondaryInstanceBanner}
         </div>
       )}

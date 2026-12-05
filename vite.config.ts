@@ -1,6 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const pkgJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
+  version?: string;
+};
+const APP_SW_VERSION = `${pkgJson.version || '1.0.0'}-${Date.now().toString(36)}`;
 
 function whatsappProxyPlugin(): Plugin {
   const handlePedir = (
@@ -100,6 +106,9 @@ function whatsappProxyPlugin(): Plugin {
 }
 
 export default defineConfig({
+  define: {
+    __APP_SW_VERSION__: JSON.stringify(APP_SW_VERSION),
+  },
   plugins: [
     react(),
     whatsappProxyPlugin(),
@@ -116,6 +125,7 @@ export default defineConfig({
         'pwa-192x192.png',
         'pwa-512x512.png',
         'pwa-maskable-512x512.png',
+        'og-image.png',
       ],
       workbox: {
         importScripts: ['/sw-push.js'],
@@ -134,6 +144,38 @@ export default defineConfig({
           /\.[a-zA-Z0-9]+(\?.*)?$/,
         ],
         runtimeCaching: [
+          {
+            urlPattern:
+              /^https:\/\/firestore\.googleapis\.com\/v\d+\/projects\/[^/]+\/databases\/[^/]+\/documents\/(?:products|pos_config)(?:\/.*)?$/i,
+            method: 'GET',
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'barbachu-firestore-products-config',
+              expiration: {
+                maxEntries: 80,
+                maxAgeSeconds: 60 * 60 * 24 * 7,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern:
+              /^https?:\/\/[^/]+\/(?:api\/(?:products|productos|menu|config|pos[-_]?config)|(?:data|config)\/.*\.json|.*(?:products|productos|pos[-_]?config)\.json|__\/firebase\/init\.json)(?:\?.*)?$/i,
+            method: 'GET',
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'barbachu-pos-products-config',
+              expiration: {
+                maxEntries: 60,
+                maxAgeSeconds: 60 * 60 * 24 * 7,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',

@@ -1,9 +1,51 @@
-/* Barbachu POS — Service Worker Push & Order Alert Handler */
+/* Barbachu POS — Service Worker Push, Lifecycle & Version Cache Cleanup */
 /* Loaded by Workbox SW via importScripts('/sw-push.js') */
 
+const SW_PUSH_VERSION = '2.1.0';
 const DEFAULT_ICON = '/pwa-192x192.png';
 const DEFAULT_BADGE = '/pwa-192x192.png';
 const OFFLINE_QUEUE_SYNC_TAG = 'barbachu-order-sync';
+
+const ACTIVE_RUNTIME_CACHE_NAMES = new Set([
+  'barbachu-firestore-products-config',
+  'barbachu-pos-products-config',
+  'google-fonts-stylesheets',
+  'google-fonts-webfonts',
+]);
+
+const LEGACY_CACHE_PATTERNS = [
+  /^barbachu-v\d+/i,
+  /^barbachu-menu-/i,
+  /^barbachu-static-/i,
+  /^workbox-precache-v1/i,
+  /^vite-pwa/i,
+];
+
+function isObsoleteCacheName(cacheName, forceRuntimeReset) {
+  if (!cacheName || typeof cacheName !== 'string') return false;
+  if (LEGACY_CACHE_PATTERNS.some((re) => re.test(cacheName))) {
+    return true;
+  }
+  if (cacheName.startsWith('workbox-precache-v2') || cacheName.startsWith('workbox-runtime')) {
+    return false;
+  }
+  if (ACTIVE_RUNTIME_CACHE_NAMES.has(cacheName)) {
+    return Boolean(forceRuntimeReset);
+  }
+  return cacheName.startsWith('barbachu-') || cacheName.startsWith('workbox-');
+}
+
+async function cleanupLegacyCaches(forceRuntimeReset = false) {
+  if (typeof self.caches === 'undefined') return [];
+  try {
+    const keys = await self.caches.keys();
+    const toDelete = keys.filter((key) => isObsoleteCacheName(key, forceRuntimeReset));
+    await Promise.all(toDelete.map((key) => self.caches.delete(key)));
+    return toDelete;
+  } catch {
+    return [];
+  }
+}
 
 function resolveTargetView(rawTargetView) {
   if (rawTargetView === 'menu_orders') return 'menu_orders';
@@ -47,6 +89,7 @@ function buildOrderNotificationOptions(rawPayload) {
       tag: String(payload.tag || (orderId ? `barbachu-order-${orderId}` : `barbachu-order-${Date.now()}`)),
       renotify: true,
       requireInteraction: Boolean(payload.requireInteraction ?? isHighPriority),
+      silent: Boolean(payload.silent ?? false),
       vibrate: isHighPriority ? [240, 100, 240, 100, 240] : [180, 90, 180],
       timestamp: Date.now(),
       data: {
@@ -55,11 +98,39 @@ function buildOrderNotificationOptions(rawPayload) {
         targetView,
         source: isMenuDigital ? 'menu_digital' : 'pos',
         orderNumber: payload.orderNumber ?? null,
+        swVersion: SW_PUSH_VERSION,
       },
       actions,
     },
   };
 }
+
+self.addEventListener('install', () => {
+  if (typeof self.skipWaiting === 'function') {
+    void self.skipWaiting();
+  }
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      const deletedCaches = await cleanupLegacyCaches(false);
+      if (self.clients && typeof self.clients.claim === 'function') {
+        await self.clients.claim();
+      }
+      if (self.clients && typeof self.clients.matchAll === 'function') {
+        const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of clientList) {
+          client.postMessage({
+            type: 'SW_VERSION_UPDATED',
+            version: SW_PUSH_VERSION,
+            deletedCaches,
+          });
+        }
+      }
+    })()
+  );
+});
 
 self.addEventListener('push', (event) => {
   let raw = {};
@@ -84,7 +155,27 @@ self.addEventListener('message', (event) => {
   if (!msg || typeof msg !== 'object') return;
 
   if (msg.type === 'SKIP_WAITING') {
-    self.skipWaiting();
+    if (typeof self.skipWaiting === 'function') {
+      void self.skipWaiting();
+    }
+    return;
+  }
+
+  if (msg.type === 'CLEANUP_OLD_SW_CACHES') {
+    const cleanPromise = cleanupLegacyCaches(Boolean(msg.forceAll));
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(cleanPromise);
+    }
+    return;
+  }
+
+  if (msg.type === 'GET_SW_VERSION') {
+    const reply = { type: 'SW_VERSION_INFO', version: SW_PUSH_VERSION };
+    if (event.ports && event.ports[0]) {
+      event.ports[0].postMessage(reply);
+    } else if (event.source && typeof event.source.postMessage === 'function') {
+      event.source.postMessage(reply);
+    }
     return;
   }
 

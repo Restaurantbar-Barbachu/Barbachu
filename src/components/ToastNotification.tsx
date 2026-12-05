@@ -51,7 +51,7 @@ export const ToastNotification: React.FC<ToastNotificationProps> = ({
     <div
       aria-live={toast?.variant === 'error' ? 'assertive' : 'polite'}
       aria-atomic="true"
-      className="fixed bottom-24 sm:bottom-6 right-4 sm:right-6 z-50 pointer-events-none flex justify-end max-w-sm w-[calc(100vw-2rem)]"
+      className="fixed top-[calc(68px+env(safe-area-inset-top,0px))] sm:top-20 right-3 sm:right-6 z-[65] pointer-events-none flex justify-end max-w-sm w-[calc(100vw-1.5rem)]"
     >
         <AnimatePresence mode="wait">
           {toast && (() => {

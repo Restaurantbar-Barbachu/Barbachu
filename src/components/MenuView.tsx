@@ -273,11 +273,11 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   };
 
   return (
-    <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] selection:bg-[#c8a84b] selection:text-[#0a0a0b] pb-32">
+    <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] selection:bg-[#c8a84b] selection:text-[#0a0a0b] pb-36">
       {/* Top Banner & Quick Switcher */}
       <header
         ref={headerRef}
-        className="min-h-[52px] sm:min-h-[56px] bg-[#161618]/85 backdrop-blur-2xl backdrop-saturate-[180%] border-b border-white/[0.08] px-3 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2 text-xs sticky top-0 z-40"
+        className="min-h-[calc(52px+env(safe-area-inset-top,0px))] sm:min-h-[calc(56px+env(safe-area-inset-top,0px))] bg-[#161618]/85 backdrop-blur-2xl backdrop-saturate-[180%] border-b border-white/[0.08] px-3 sm:px-4 pt-[calc(6px+env(safe-area-inset-top,0px))] pb-1.5 sm:pb-2 flex items-center justify-between gap-2 text-xs sticky top-0 z-40"
       >
         <span className="text-[#e8d090] font-semibold tracking-wide flex items-center gap-2 min-w-0 flex-1">
           <BarbachuLogo className="w-4 h-4 shrink-0" />
@@ -323,7 +323,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         {/* Sticky Nav Bar */}
         <nav
           ref={navRef}
-          className={`bar sticky top-[52px] sm:top-[56px] z-30 flex gap-2 overflow-x-auto no-scrollbar transition-[background-color,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] -mx-4 px-4 ${
+          className={`bar sticky top-[calc(52px+env(safe-area-inset-top,0px))] sm:top-[calc(56px+env(safe-area-inset-top,0px))] z-30 flex gap-2 overflow-x-auto no-scrollbar transition-[background-color,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] -mx-4 px-4 ${
             isBarStuck
               ? 'stuck py-2 bg-[#161618]/88 backdrop-blur-2xl backdrop-saturate-[180%] shadow-[0_8px_24px_rgba(0,0,0,0.4)] border-b border-white/[0.08]'
               : 'py-1.5'
@@ -529,7 +529,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
       </main>
 
       {/* Floating Digital Order Cart & WhatsApp CTAs */}
-      <div className="fixed right-4 bottom-[calc(18px+env(safe-area-inset-bottom,0px))] z-40 flex flex-col items-end gap-2.5">
+      <div className="fixed right-3 sm:right-4 bottom-[calc(16px+env(safe-area-inset-bottom,0px))] z-40 flex flex-col items-end gap-2 max-w-[calc(100vw-1.5rem)]">
         {cartItemsCount > 0 && (
           <button
             type="button"

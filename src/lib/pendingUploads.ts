@@ -13,6 +13,8 @@ export interface ListenerSyncMeta {
 export interface PendingUploadsSnapshot {
   inFlightCount: number;
   inFlightLabels: string[];
+  oldestInFlightStartedAt: number | null;
+  lastUploadDurationMs: number | null;
   cachePendingCount: number;
   fromCacheOnly: boolean;
   hasServerSync: boolean;
@@ -25,6 +27,7 @@ const inFlightMap = new Map<string, ActiveUploadEntry>();
 const listenerMetaMap = new Map<string, ListenerSyncMeta>();
 let hasServerSync = false;
 let lastInSyncMs: number | null = null;
+let lastUploadDurationMs: number | null = null;
 const subscribers = new Set<(snapshot: PendingUploadsSnapshot) => void>();
 
 export function getPendingUploadsSnapshot(): PendingUploadsSnapshot {
@@ -44,9 +47,18 @@ export function getPendingUploadsSnapshot(): PendingUploadsSnapshot {
     }
   }
 
+  let oldestInFlightStartedAt: number | null = null;
+  for (const entry of inFlightMap.values()) {
+    if (oldestInFlightStartedAt === null || entry.startedAt < oldestInFlightStartedAt) {
+      oldestInFlightStartedAt = entry.startedAt;
+    }
+  }
+
   return {
     inFlightCount: inFlightMap.size,
     inFlightLabels: Array.from(inFlightMap.values()).map((entry) => entry.label),
+    oldestInFlightStartedAt,
+    lastUploadDurationMs,
     cachePendingCount,
     fromCacheOnly: anyListener ? allFromCache : false,
     hasServerSync,
@@ -79,10 +91,11 @@ export function subscribePendingUploads(
 export function beginPendingUpload(label: string): () => void {
   seq += 1;
   const id = `up-${seq}-${Date.now().toString(36)}`;
+  const startedAt = Date.now();
   inFlightMap.set(id, {
     id,
     label,
-    startedAt: Date.now(),
+    startedAt,
   });
   emit();
 
@@ -91,6 +104,7 @@ export function beginPendingUpload(label: string): () => void {
     if (released) return;
     released = true;
     if (inFlightMap.delete(id)) {
+      lastUploadDurationMs = Math.max(0, Date.now() - startedAt);
       emit();
     }
   };

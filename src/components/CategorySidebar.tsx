@@ -184,9 +184,9 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
   );
 
   return (
-    <aside aria-label="Navegación de categorías del catálogo" className="w-full md:w-60 lg:w-64 shrink-0">
+    <aside aria-label="Navegación de categorías del catálogo" className="w-full md:w-52 lg:w-56 shrink-0">
       {/* Desktop / Tablet Vertical Tree Sidebar */}
-      <div className="hidden md:flex flex-col gap-3 p-3.5 ios-glass-card md:sticky md:top-20 max-h-[calc(100dvh-110px)] overflow-y-auto">
+      <div className="hidden md:flex flex-col gap-3 p-3.5 ios-glass-card md:sticky md:top-[calc(76px+env(safe-area-inset-top,0px))] max-h-[calc(100dvh-110px)] overflow-y-auto">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
           <div className="flex items-center gap-2 min-w-0">
             <FolderTree className="w-4 h-4 text-[#c8a84b] shrink-0" />

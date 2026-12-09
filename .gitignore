@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+*.local
+
+# Logs
+logs/
+*.log
+firestore-debug.log
+firebase-debug.log
+ui-debug.log
+firestore-debug.log.*
+
+# Firebase
+.firebase/
+.firebaserc
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Misc
+*.tgz
+
+# Barbachu: lockfile único (npm) y archivos generados / sin uso
+bun.lock
+*.apk
+public/assets/aistudio/
+android/app/src/main/assets/public/
+.aistudio/
+firebase-blueprint.json
+metadata.json
+firebase-applet-config.json

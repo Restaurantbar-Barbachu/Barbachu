@@ -47,6 +47,7 @@ import {
   MENU_ITEM_TO_PRODUCT_KEY,
   MENU_QUICK_FILTERS,
   parseMenuPriceToCents,
+  preloadDefaultCatalogMetadata,
   type MenuQuickFilter,
 } from '../utils/menuSync';
 import {
@@ -183,6 +184,18 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
     }
   }, [selectedItem]);
 
+  const [catalogMetadataReady, setCatalogMetadataReady] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    void preloadDefaultCatalogMetadata().then(() => {
+      if (active) setCatalogMetadataReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     const unsubProducts = subscribePublicMenuProducts((products) => {
       setLiveProducts(products);
@@ -227,7 +240,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
   const menuSections = useMemo(
     () => buildSyncedMenuSections(RESTAURANT_MENU_SECTIONS, liveProducts, cachedNuevos, liveSections),
-    [liveProducts, cachedNuevos, liveSections]
+    [liveProducts, cachedNuevos, liveSections, catalogMetadataReady]
   );
 
   const filteredMenuSections = useMemo(() => {
